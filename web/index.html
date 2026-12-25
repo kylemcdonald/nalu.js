@@ -21,8 +21,7 @@
           <button id="day" data-scene="daytime" data-icon="sun" title="Daytime (1)">Daytime</button>
           <button id="sunset" data-scene="sunset" data-icon="set" title="Sunset (2)">Sunset</button>
           <button id="cloudy" data-scene="cloudy" data-icon="cloud" title="Cloudy (3)">Cloudy</button>
-          <button id="sailing" data-scene="sailing" data-icon="sail" title="Sailing · Cape Dory 27 (4)">Sailing</button>
-          <button id="speedboat" data-scene="speedboat" data-icon="motor" title="Speedboat · Yamaha 23 with Enduro 40 (5)">Speedboat</button>
+          <button id="boats" data-scene="boats" data-icon="sail" title="Boats (4)">Boats</button>
         </div>
         <div class="tools">
           <button
@@ -51,19 +50,8 @@
         </div>
         <nav aria-label="Simulation controls">
           <button>Water</button><button>Sky</button><button>Camera</button>
-          <button>Debug</button>
+          <button hidden>Boats</button>
         </nav>
-        <section id="frameTiming" aria-label="Frame render time" hidden>
-          <div><span>GPU render time</span><output id="gpuTime" aria-live="off">Pending</output></div>
-          <div><span>CPU submission</span><output id="cpuTime" aria-live="off">Pending</output></div>
-          <small>GPU timing follows the last completed frame. CPU timing is for the current frame.</small>
-          <details id="costs">
-            <summary>GPU time by stage</summary>
-            <small id="sampleCount"></small>
-            <ol></ol>
-            <small>Profiling adds some overhead. Times include all passes in the frame.</small>
-          </details>
-        </section>
         <section id="options"></section>
         <div class="panelFoot">
           <button id="reset" data-icon="reset">Reset preset</button>

@@ -1,6 +1,6 @@
 import { hullWaves, doryWake, skiffWake, wakeSpan } from './wake.js'
 import { yamaha23, yamahaBadges, skiffSections } from './yamaha.js'
-import { presets, yachtAt, speedboatAt } from './scenes.js'
+import { presets, boatAt } from './scenes.js'
 import { bowHistory, quadrature } from './bow.js'
 import { capeDory } from './dory.js'
 import { uploadBoat } from './boat-mesh.js'
@@ -456,7 +456,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
   function resolve(t, id, p) {
     const camera = p.camera
     const boatEnabled = p.capeDory || p.motorBoat
-    const course = p.motorBoat ? (time) => speedboatAt(time, p) : yachtAt
+    const course = (time) => boatAt(time, p)
     const yacht = boatEnabled ? course(t) : [0, 0, 0, 0]
     const params = {
       grazingSlope: 0,
@@ -467,7 +467,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       hullPose: noiseMap,
       skiffShape: noiseMap,
       wakeMap: emptyWake,
-      wakeGrid: [0, p.motorBoat ? 0 : 48, wakeSpan],
+      wakeGrid: [0, 0, wakeSpan],
       ...(p.motorBoat ? skiffWake : doryWake),
       yacht, boatEnabled, course,
       decals: noiseMap,

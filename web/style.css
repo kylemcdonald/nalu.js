@@ -318,26 +318,32 @@ nav button[aria-pressed='true'] {
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
-#frameTiming {
-  margin: 0 0 12px;
+.boatPicker {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   padding-bottom: 12px;
   border-bottom: 1px solid #ffffff22;
-  font-size: 13px;
+  margin-bottom: 14px;
 }
-#frameTiming div {
-  display: flex;
-  justify-content: space-between;
-  line-height: 1.8;
+.boatPicker strong {
+  flex: 1;
+  font-weight: 500;
 }
-#frameTiming output {
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
+.boatPicker button {
+  width: 44px;
+  height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  color: #c0cbd3;
+  background: #ffffff10;
 }
-#frameTiming small {
-  display: block;
-  line-height: 1.4;
-  margin-top: 4px;
-  color: #c7d6e3;
+.boatPicker button:hover {
+  background: #ffffff24;
+}
+.boatPicker button[aria-pressed='true'] {
+  color: #132532;
+  background: var(--accent);
 }
 #options {
   padding: 12px 21px 8px;
@@ -647,27 +653,6 @@ body #stage.picking {
 #options input:disabled {
   cursor: default;
 }
-#costs summary {
-  cursor: pointer;
-  color: var(--accent);
-  padding-top: 10px;
-}
-#costs ol {
-  padding: 0;
-  margin: 8px 0;
-}
-#costs li {
-  display: grid;
-  grid-template-columns: 1fr auto 4.8em;
-  font-size: 12px;
-  padding: 4px 0;
-  background: linear-gradient(90deg, var(--accent) var(--share), #ffffff13 var(--share)) bottom / 100% 2px no-repeat;
-}
-#costs li span {
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
 #hud #help, #hud #touchHelp { pointer-events: none; animation: dismiss 7s both; }
 #skyFacing { font-size: 12px; line-height: 1.4; margin: 6px 0 0; color: #cdd8df; }
 #options .skyPart:has(input:disabled) { opacity: 0.7; }

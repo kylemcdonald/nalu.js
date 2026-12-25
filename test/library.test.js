@@ -2,25 +2,25 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import {
-  createScene, createOcean, sceneNames, setWeather, skyNames, places, setSky, speedboatAt, setMotorSpeed,
+  createScene, createOcean, sceneNames, setWeather, skyNames, places, setSky, boatAt, setBoatSpeed, speedboatAt, setMotorSpeed,
   sunAt, hourOf, starFrame, angularFrequency, bandTiles, spectrum, N,
 } from 'nalu.js'
 import { yamaha23, skiffSections } from '../web/lib/yamaha.js'
-import { yachtAt } from '../web/lib/scenes.js'
+import { calibration } from '../web/lib/calibration.js'
 import { rate, sampleCourse } from '../web/lib/bow.js'
 import { doryWake, skiffWake, pressureSources } from '../web/lib/wake.js'
 import { resources } from '../web/lib/resources.js'
 import { chapters } from '../web/guide-text.js'
 
 test('all scenes have independent state and the same editable fields', () => {
-  assert.deepEqual(sceneNames, ['daytime', 'sunset', 'cloudy', 'sailing', 'speedboat'])
+  assert.deepEqual(sceneNames, ['daytime', 'sunset', 'cloudy', 'boats'])
   const base = createScene()
   for (const name of sceneNames) {
     const a = createScene(name), b = createScene(name)
     assert.deepEqual(Object.keys(a).sort(), Object.keys(base).sort())
-    assert.equal(a.capeDory, name === 'sailing')
-    assert.equal(a.motorBoat, name === 'speedboat')
-    assert.equal(a.followBoat, a.motorBoat)
+    assert.equal(a.capeDory, name === 'boats')
+    assert.equal(a.motorBoat, false)
+    assert.equal(a.followBoat, a.capeDory)
     a.throttle.push({ time: 0 })
     a.camera.pos[0]++
     a.tiles[1]++
@@ -91,12 +91,28 @@ test('spectra are finite and repeatable at each wave scale', () => {
   assert.ok(angularFrequency(2) > angularFrequency(1))
 })
 
-test('Cape Dory moves independently of the viewer', () => {
-  const scene = createScene('sailing')
-  const initial = yachtAt(0)
+test('Boats uses the Sailing water and sky calibration', () => {
+  const { height, sim, ...sea } = calibration.sailing
+  const scene = createScene('boats')
+  for (const [key, value] of Object.entries(sea)) assert.deepEqual(scene[key], value, key)
+  for (const [key, value] of Object.entries(sim)) assert.deepEqual(scene.sim[key], value, key)
+})
+
+test('both hulls have the same course and speed control, independent of the viewer', () => {
+  const scene = createScene('boats')
+  const motor = createScene('speedboat')
+  assert.deepEqual(scene, createScene('sailing'))
+  assert.deepEqual(motor, { ...scene, motorBoat: true, capeDory: false })
+  assert.equal((boatAt(0, scene)[3] * 3600 / 1852).toFixed(1), '7.0')
+  assert.ok(scene.foamLifetime > 0)
+  setBoatSpeed(scene, 1.25, 5)
+  setMotorSpeed(motor, 1.25, 5)
+  for (const t of [-4, 0, 1.25, 3, 11])
+    assert.deepEqual(boatAt(t, scene), speedboatAt(t, motor))
+  const initial = boatAt(0, scene)
   scene.camera.pos = [17, 42]
-  assert.deepEqual(yachtAt(0), initial)
-  assert.notDeepEqual(yachtAt(3), initial)
+  assert.deepEqual(boatAt(0, scene), initial)
+  assert.notDeepEqual(boatAt(3, scene), initial)
   assert.deepEqual(scene.camera.pos, [17, 42])
 })
 
@@ -153,10 +169,11 @@ test('a square transom sheds water and deeper slices contribute less', () => {
   assert.ok(bow > (2 + 0.5) / 2 && bow < 2)
 })
 
-test('the motor course crosses itself and reports the velocity along its tangent', () => {
+test('the shared course crosses itself and reports the velocity along its tangent', () => {
   const scene = createScene('speedboat')
+  scene.motorSpeed = 11.5
   const scale = Math.hypot(30, 19) / scene.motorSpeed
-  const crossing = (Math.PI - 2.57) * scale
+  const crossing = Math.PI * scale
   const dt = 1e-4
   for (const t of [-10, 0, crossing, crossing + Math.PI * scale / 2, crossing + Math.PI * scale]) {
     const [x, z, heading, speed] = speedboatAt(t, scene)
@@ -187,12 +204,13 @@ test('changing throttle preserves earlier wake samples and never moves the hull 
 })
 
 test('a sudden stop never changes the speed or position of an old wave source', () => {
-  const scene = createScene('speedboat'), stop = 1.704
-  const at = t => speedboatAt(t, scene)
+  const scene = createScene('boats'), stop = 1.704
+  scene.motorSpeed = 11.5
+  const at = t => boatAt(t, scene)
   const history = new Float32Array(4 * rate * 3)
   const tick = Math.floor(stop * rate)
   const original = Float32Array.from(at(tick / rate))
-  setMotorSpeed(scene, stop, 0)
+  setBoatSpeed(scene, stop, 0)
   for (let i = 0; i < 240; i++) {
     const t = stop + i / 120
     const sample = sampleCourse(history, t, at)

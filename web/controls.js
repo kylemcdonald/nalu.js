@@ -1,3 +1,5 @@
+import { icon } from './icons.js'
+
 const pct = (x) => Math.round(x * 100) + '%'
 const deg = (x) => +x.toFixed(1) + '°'
 const angle = (radians) => deg(Math.round((radians * 180) / Math.PI))
@@ -8,7 +10,7 @@ const radiansPerTick = {
   rippleSpread: Math.PI / 180,
   crossing: Math.PI / 360,
 }
-const waterSections = { swellOnly: 'Swells', waves: 'Surface waves', ripples: 'Ripples', capeDory: 'Cape Dory 27', motorBoat: 'Yamaha 23 · Enduro 40' }
+const waterSections = { swellOnly: 'Swells', waves: 'Surface waves', ripples: 'Ripples' }
 const meters = (x) => +x.toFixed(2) + ' m'
 export const knots = speed => (speed * 3600 / 1852).toFixed(1) + ' kn'
 export const focalMin = 330, focalMax = 2300
@@ -18,30 +20,9 @@ export const focusText = (x) => (x === 0 ? '∞' : x.toFixed(x < 10 ? 2 : 1) + '
 export const focusTick = (x) =>
   x === 0 ? 1000 : Math.min(999, Math.round((1000 * Math.log(x * 10)) / Math.log(3000)))
 export const focusDistance = (v) => (v === 1000 ? 0 : +(0.1 * 3000 ** (v / 1000)).toFixed(2))
-const wakeFields = [
-  ['foam', 'Wake foam', 0, 2, 0.01, pct],
-  ['wakeTurbulence', 'Wake turbulence', 0, 2, 0.01, pct],
-  ['wakeWidth', 'Wake width', 0.5, 1.8, 0.01, pct],
-  ['wakeHeight', 'Wave height', 0, 2, 0.01, pct],
-  ['breaking', 'Breaking', 0, 2, 0.01, pct],
-  ['immersion', 'Hull immersion', 0, 0.43, 0.005, (x) => Math.round(x * 100) + ' cm'],
-]
-const yachtFields = [
-  ['capeDory', 'Show boat', 'switch'],
-  ...wakeFields,
-  ['heel', 'Sailing heel', -15, 20, 0.5, deg],
-]
-const motorFields = [
-  ['motorBoat', 'Show boat', 'switch'],
-  ['followBoat', 'Follow boat', 'switch'],
-  ['motorSpeed', 'Top speed', 0, 15, 0.1, knots],
-  ...wakeFields,
-]
 const hints = {
   swellOnly: 'Hide waves and ripples. Set swell spread to 0° for parallel swells.',
-  motorBoat: 'The skiff slows into each turn and planes through the crossing.',
-  followBoat: 'Drag to orbit the boat. Turn off to fly freely over its wake.',
-  capeDory: 'The hull rides these waves and leaves a wake behind it.',
+  followBoat: 'Drag to orbit. Turn off to fly freely over the wake.',
 }
 const fields = [
   [
@@ -85,27 +66,57 @@ const fields = [
     ['focus', 'Focus distance', 0, 1000, 1, focusText],
     ['blur', 'Motion blur', 0, 2, 0.01, (x) => Math.round(x * 180) + '°'],
     ['vignette', 'Vignette', 0, 2, 0.01, pct],
-  ],
-  [
-    [
-      'view',
-      'Surface view',
-      ['Rendered', 'Normals', 'Height', 'Tilt', 'Compression', 'Fresnel', 'Mirrored share', 'Filter size'],
-    ],
-    ['range', 'Height scale', 0.05, 3, 0.01, (x) => '±' + meters(x)],
     ['rate', 'Simulation speed', 0, 1, 0.01, (x) => x.toFixed(2) + '×'],
   ],
+  [
+    ['showBoat', 'Show boat', 'switch'],
+    ['followBoat', 'Follow boat', 'switch'],
+    ['motorSpeed', 'Top speed', 0, 15, 0.1, knots],
+    ['foam', 'Wake foam', 0, 2, 0.01, pct],
+    ['foamLifetime', 'Foam persistence', 0, 8, 0.1, (x) => x.toFixed(1) + ' s'],
+    ['wakeTurbulence', 'Wake turbulence', 0, 2, 0.01, pct],
+    ['wakeWidth', 'Wake width', 0.5, 1.8, 0.01, pct],
+    ['wakeHeight', 'Wave height', 0, 2, 0.01, pct],
+    ['breaking', 'Breaking', 0, 2, 0.01, pct],
+    ['immersion', 'Hull immersion', 0, 0.43, 0.005, (x) => Math.round(x * 100) + ' cm'],
+    ['heel', 'Heel', -15, 20, 0.5, deg],
+  ],
 ]
-const debugNotes = [
-  '',
-  'Surface normal. Red leans to the right and green away from the camera, both amplified four times. Blue is up.',
-  'Surface elevation from dark troughs to light crests over the height scale.',
-  'Angle of the surface from level, 0° dark to 20° light.',
-  'Horizontal compression of the wind waves. Light where the surface bunches at crests.',
-  'Reflectance of the surface toward the camera, 0 dark to 1 light.',
-  'Share of the light that is mirrored sky, 0 dark to 1 light. The rest comes from inside the water.',
-  'Width of the surface each pixel averages, 1 mm dark to 1 m light.',
-]
+function boatPicker(p, onChange) {
+  const row = document.createElement('div')
+  row.className = 'boatPicker'
+  row.setAttribute('role', 'group')
+  row.setAttribute('aria-label', 'Boat type')
+  const name = document.createElement('strong')
+  row.append(name)
+  const models = [
+    ['sailboat', 'Sailboat', 'sail', 'Cape Dory 27'],
+    ['speedboat', 'Speedboat', 'motor', 'Yamaha 23 · Enduro 40'],
+  ]
+  function update() {
+    for (const button of row.querySelectorAll('button')) {
+      const selected = (button.dataset.boat === 'speedboat') === p.motorBoat
+      button.setAttribute('aria-pressed', selected)
+      if (selected) name.textContent = button.title
+    }
+  }
+  for (const [type, label, symbol, model] of models) {
+    const button = document.createElement('button')
+    button.dataset.boat = type
+    button.title = model
+    button.setAttribute('aria-label', label)
+    button.innerHTML = icon(symbol)
+    button.onclick = () => {
+      p.motorBoat = type === 'speedboat'
+      p.capeDory = !p.motorBoat
+      update()
+      onChange('motorBoat')
+    }
+    row.append(button)
+  }
+  update()
+  return row
+}
 function pctSlope(x) {
   return (x * 100).toFixed(1) + '%'
 }
@@ -122,30 +133,28 @@ export function buildOptions(container, tab, p, onChange, pickFocus, changeSpeed
   container.replaceChildren()
   let section
   const shortWaves = [], hull = []
-  const motor = p.name === 'speedboat'
-  const ship = motor ? 'motorBoat' : 'capeDory'
-  let rows = fields[tab]
-  if (tab === 0) rows = motor ? [...motorFields, ...rows] : [...rows, ...yachtFields]
+  if (tab === 3) container.append(boatPicker(p, onChange))
   function updateBands() {
     for (const slider of shortWaves) slider.disabled = p.swellOnly
-    for (const slider of hull) slider.disabled = !p[ship]
+    for (const slider of hull) slider.disabled = !p.showBoat
   }
-  for (const [key, label, range, max, step, display] of rows) {
+  for (const [key, label, range, max, step, display] of fields[tab]) {
     if (tab === 0 && waterSections[key]) {
       section = waterSections[key]
       const heading = document.createElement('h3')
       heading.textContent = section
       container.append(heading)
     }
-    const list = Array.isArray(range)
     const group = document.createElement('label')
     const wrapper = document.createElement('span')
     wrapper.className = 'row'
     wrapper.textContent = label
-    const input = document.createElement(list ? 'select' : 'input')
+    const input = document.createElement('input')
     input.id = 'opt-' + key
     if (section === 'Surface waves' || section === 'Ripples') shortWaves.push(input)
-    if (section === waterSections[ship] && key !== ship) hull.push(input)
+    if (tab === 3 && key !== 'showBoat') hull.push(input)
+    if (key === 'motorSpeed') input.title = 'Both boats reach this speed at the crossing and slow through turns.'
+    if (key === 'foamLifetime') input.title = 'How slowly bubbles fade after a crest passes. At zero, only fresh foam remains.'
     if (key === 'wakeTurbulence')
       input.title = 'Controls the choppy surface and fine bumps in the foam. Set to 0% to see the underlying crests.'
     if (key === 'swellSpread')
@@ -171,9 +180,11 @@ export function buildOptions(container, tab, p, onChange, pickFocus, changeSpeed
       input.checked = p[key]
       group.className = 'switchOption'
       wrapper.append(input)
-      const hint = document.createElement('small')
-      hint.textContent = hints[key]
-      group.append(hint)
+      if (hints[key]) {
+        const hint = document.createElement('small')
+        hint.textContent = hints[key]
+        group.append(hint)
+      }
       input.onchange = () => {
         p[key] = input.checked
         updateBands()
@@ -184,26 +195,13 @@ export function buildOptions(container, tab, p, onChange, pickFocus, changeSpeed
     }
     const val = document.createElement('output')
     function show() {
-      if (!list) {
-        fillBar(input)
-        val.value = display(p[key])
-        input.setAttribute('aria-valuetext', val.value)
-      }
-      if (tab === 3 && key === 'view') {
-        note.textContent = debugNotes[p.view]
-        note.hidden = !p.view
-      }
+      fillBar(input)
+      val.value = display(p[key])
+      input.setAttribute('aria-valuetext', val.value)
     }
-    const note = document.createElement('small')
-    if (tab === 3 && key === 'view') group.append(note)
-    if (list) {
-      range.forEach((text, i) => input.add(new Option(text, i)))
-      wrapper.append(input)
-    } else {
-      Object.assign(input, { type: 'range', min: range, max, step })
-      wrapper.append(val)
-      group.append(input)
-    }
+    Object.assign(input, { type: 'range', min: range, max, step })
+    wrapper.append(val)
+    group.append(input)
     if (key === 'focal') input.style.direction = 'rtl'
     const scale = radiansPerTick[key] ?? 1
     input.value = key === 'focus' ? focusTick(p[key]) : p[key] / scale

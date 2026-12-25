@@ -32,7 +32,7 @@ vec3 attitudeAt(int i,vec2 rate){
   float plane=smoothstep(2.,8.,rate.x);
   float trim=.04*plane+.83*atan(sea.y);
   float lift=sea.x+.86*trim+.025*plane+.235-immersion;
-  float bank=.53*atan(rate.x*rate.y/9.81)+.58*atan(sea.z);
+  float bank=radians(heel)+.53*atan(rate.x*rate.y/9.81)+.58*atan(sea.z);
   return vec3(lift,trim,bank);
 }
 // A uniform lift (a long swell) produces little radiation.

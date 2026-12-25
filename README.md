@@ -6,11 +6,11 @@ Nalu means wave or surf in Hawaiian. This library renders an open ocean and its 
 
 Run `npm start` with Node.js 22 or later. Open port 8791 in a browser with hardware acceleration and floating-point WebGL render targets. Set `PORT` to change the port. The server listens on all interfaces. No build or dependency install is required. You can also serve `web/` as a static site.
 
-Choose **Daytime**, **Sunset**, **Cloudy**, **Sailing** or **Speedboat** with the scene buttons or keys 1–5. Each preset keeps its own settings until you reset it or reload the page.
+Choose **Daytime**, **Sunset**, **Cloudy** or **Boats** with the scene buttons or keys 1–4. Each preset keeps its own settings until you reset it or reload the page. **Controls → Camera → Simulation speed** adjusts the clock for that scene.
 
-In **Speedboat**, drag to orbit the skiff. Open **Controls → Water** to change its top speed in knots, adjust the wake or turn off **Follow boat** to watch from a fixed position. Try setting the speed to zero as the skiff leaves a turn. The rings continue to spread and the foam breaks up. Press **Space** to pause and inspect the wake from another angle.
+In **Boats**, drag to orbit the boat. Use the two icons in **Controls → Boats** to switch between the Cape Dory 27 and Yamaha 23 on the same sea. The camera, course, top speed and wake settings stay in place. Both start at 7 knots and slow through the turns. The speed readout beside the compass shows the actual speed.
 
-In either boat scene, **Controls → Water → Wake turbulence** adjusts the uneven surface of the whitewater. Pause and move it between 0% and 100% to compare the same crest. **Wake foam** controls how much whitewater you see, and **Wave height** scales the displacement.
+Try turning off **Follow boat** and setting **Top speed** to zero. Watch the ripples spread past the foam they left behind. Press **Space** to pause, then vary **Foam persistence** to see how much of the older foam remains. **Wake foam** controls the amount of visible foam, **Wake turbulence** adjusts its roughness and **Wave height** scales the displacement.
 
 | Action | Control |
 | --- | --- |
@@ -58,7 +58,7 @@ Copy [web/lib](web/lib) into your static assets as a directory. Keep the shaders
 
 ### Scene state
 
-- `createScene(name)` returns an independent, mutable scene. `sceneNames` lists the five keys. The default is `daytime`.
+- `createScene(name)` returns an independent, mutable scene. `sceneNames` lists the four keys. The default is `daytime`.
 - `scene.camera.pos` is [x, z] in metres. With `scene.followBoat` enabled, it is an offset from the boat along the world axes. At zero yaw the eye looks along +z, with +x to the right. Height is in metres above mean sea level. Yaw and pitch are radians. A negative pitch looks down.
 - `scene.focal` is a focal length in pixels on a 960 × 540 reference sensor. The horizontal field of view at 16∶9 is `2 * Math.atan(480 / scene.focal)` radians.
 - `setWeather(scene, key)` loads a sky from `skyNames`. `setSky(scene.sim, key, value)` links `place`, `day` (1-based day of this year), `hour` (decimal local hours), `sunElevation` and `sunAzimuth` (degrees). Find place keys in `places`.
@@ -80,34 +80,36 @@ Copy [web/lib](web/lib) into your static assets as a directory. Keep the shaders
 
 The sea is a mesh of about a million small triangles, and its shader is expensive. To shade each pixel only once, [mesh.glsl](web/lib/mesh.glsl) works out the corners into a texture, [sea.glsl](web/lib/sea.glsl) draws the number of the triangle each pixel shows, and [water.glsl](web/lib/water.glsl) then shades the picture in a single pass. Drawing and shading together would run the shader several times per pixel, because GPUs shade whole 2×2 blocks for every triangle.
 
-### Cape Dory example
+### Boats
 
-`createScene('sailing')` starts with the yacht enabled. Set `scene.capeDory = true` on any scene to try it. Its course is independent of the camera. Water-only scenes can run without allocating the hull and wake buffers.
-
-[dory.js](web/lib/dory.js) builds the geometry in metres. The boat follows a circle defined in [scenes.js](web/lib/scenes.js). Set `scene.heel` in degrees to adjust how far it leans under sail.
-
-### Speedboat example
+`createScene('boats')` starts with the Cape Dory and a following camera. Switch hulls by changing `capeDory` and `motorBoat`. You can also enable either boat on another sea. Water-only scenes skip the hull and wake buffers.
 
 ```js
-import { createScene, setMotorSpeed, speedboatAt } from './lib/nalu.js'
+import { createScene, setBoatSpeed, boatAt } from './lib/nalu.js'
 
-const scene = createScene('speedboat')
-scene.motorSpeed = 11.5         // peak speed in m/s
-setMotorSpeed(scene, 6, 0)     // stop at six seconds
-setMotorSpeed(scene, 10, 9)    // accelerate again at ten
-const [x, z, heading, speed] = speedboatAt(8, scene)
+const scene = createScene('boats')
+scene.capeDory = false
+scene.motorBoat = true
+scene.motorSpeed = 11.5       // top speed in m/s for either hull
+setBoatSpeed(scene, 6, 0)     // stop at six seconds
+setBoatSpeed(scene, 10, 9)    // resume at ten
+const [x, z, heading, speed] = boatAt(8, scene)
 ```
 
-The skiff runs a figure eight, slowing into the bends and reaching full speed at the crossing. Heading is in radians from +z and speed is in metres per second. Set `motorSpeed` before playback. During playback, call `setMotorSpeed(scene, seconds, speed)` to preserve the path already traveled. Changing speed at an earlier time replaces subsequent changes. To use the skiff on another sea, enable `scene.motorBoat`. It takes precedence over `capeDory`.
+Both boats follow the same figure eight in [scenes.js](web/lib/scenes.js). Heading is in radians from +z, speed in metres per second and `heel` in degrees. Set `motorSpeed` before playback. During playback, call `setBoatSpeed(scene, seconds, speed)` to preserve the course already traveled. Changing speed at an earlier time replaces subsequent changes.
 
-[yamaha.js](web/lib/yamaha.js) builds the open hull, molded liner, transom and swiveling motor in metres. The hull length is 23 ft. The remaining dimensions are estimates from photographs.
+Earlier `sailing` and `speedboat` scene names still select their respective hulls in `boats`. The previous `setMotorSpeed` and `speedboatAt` exports are aliases for `setBoatSpeed` and `boatAt`.
+
+[dory.js](web/lib/dory.js) builds the sailing yacht. [yamaha.js](web/lib/yamaha.js) builds the open hull, molded liner, transom and swiveling motor in metres. The hull length is 23 ft. The remaining dimensions are estimates from photographs.
 
 ### How both wakes work
 
-1. [bow.js](web/lib/bow.js) samples the moving sea at eight hull stations along the recent course. [hull.glsl](web/lib/hull.glsl) estimates the boat’s lift, trim and heel, the pressure at each side of the bow and the vertical motion relative to the water.
+1. [bow.js](web/lib/bow.js) samples the moving sea at eight hull stations 36 times per simulated second. Each sample retains its own position and speed when the boat slows down. [hull.glsl](web/lib/hull.glsl) estimates the boat’s lift, trim and heel, the pressure at each side of the bow and the vertical motion relative to the water.
 2. [wake.js](web/lib/wake.js) estimates bow and stern pressure centres from changes in submerged width at several depths. [packets.glsl](web/lib/packets.glsl) emits divergent and transverse waves from those centres throughout the speed range. Both boats shed air along their sides. The outboard adds momentum and bubbles to the stern wash.
-3. The renderer sums the last twelve seconds of emissions on a grid fixed to the water. [crossing.glsl](web/lib/crossing.glsl) samples older waves under the boat so it rides over its own wake. This is a real-time approximation.
-4. [contact.glsl](web/lib/contact.glsl) and [wake.glsl](web/lib/wake.glsl) displace the mesh and perturb its slopes in turbulent areas. [froth.glsl](web/lib/froth.glsl) adds smaller bumps, patches of bubbles and diffuse light. The renderer broadens reflections and suppresses glints where foam covers the water.
+3. The renderer sums the last twelve seconds of emissions on a grid fixed to the water. [crossing.glsl](web/lib/crossing.glsl) samples older waves under the boat so it rides over its own wake. [rollers.glsl](web/lib/rollers.glsl) computes when each divergent crest reached each point and how much foam remains there. This works at arbitrary playback times, including after a seek.
+4. [contact.glsl](web/lib/contact.glsl) and [wake.glsl](web/lib/wake.glsl) displace the mesh and perturb its slopes in turbulent areas. [froth.glsl](web/lib/froth.glsl) breaks up the floating foam as it drifts with the sea. [water.glsl](web/lib/water.glsl) shades submerged bubbles beneath the sky reflection and lights the porous surface layer before the camera response.
+
+`foamLifetime` is the exponential decay time in seconds, initially 3.2. Set it to zero to keep only fresh foam. The last four seconds of the twelve-second wake history fade out smoothly.
 
 `wakeTurbulence` defaults to 1. Set it to 0 for smooth crests or raise it to 2 for rougher water. Setting `foam` to 0 hides the foam and spray while retaining the physical wake in the height and normal views.
 
