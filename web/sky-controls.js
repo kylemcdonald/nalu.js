@@ -92,10 +92,6 @@ export const groups = {
       ['glare', 'Glare from the sun', 1e-6, 0.03, '', 5, 'log'],
       ['glareWidth', 'Glare core', 0.003, 0.2, '', 3, 'log'],
     ]],
-    ['Placeholder sea', [
-      ['seaRough', 'Roughness', 0.04, 0.35, '', 2],
-      ['seaWaves', 'Waves', 0, 2, '×', 2],
-    ]],
   ],
 }
 export function range(spec) {

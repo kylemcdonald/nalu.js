@@ -16,7 +16,6 @@ void main(){
 layout(location=0) out vec4 frag; // radiance to add, and what is left of the light behind
 layout(location=1) out vec4 info; // distance to the cloud
 uniform float jitter,pixel;       // size of a pixel, radians
-uniform float bare;
 uniform int steps;
 uniform float shafts;             // 1 lets the clouds shade the air
 uniform vec2 frameSize,nudge;     // nudge: where in its pixel this frame's ray goes
@@ -41,7 +40,7 @@ void main(){
   // From below the cloud base the ocean hides these rays. Leave a margin
   // for the 3x3 reconstruction, subpixel jitter and reprojection. Reflected
   // rays come from a separate dome pass that always covers the hemisphere.
-  if(bare>.5 && eye<lowBase && d.y < -sin(dip())-8.*pixel){
+  if(dome<.5 && eye<lowBase && d.y < -sin(dip())-8.*pixel){
     frag=vec4(0.,0.,0.,1.);
     info=vec4(120.,0.,0.,1.);
     return;

@@ -62,7 +62,6 @@ svg {
 }
 #stage,
 #sea,
-#highRange,
 #hud {
   position: absolute;
   inset: 0;
@@ -670,7 +669,6 @@ body #stage.picking {
 }
 
 #hud #help, #hud #touchHelp { pointer-events: none; animation: dismiss 7s both; }
-#format { padding: 6px 8px; }
 #skyFacing { font-size: 12px; line-height: 1.4; margin: 6px 0 0; color: #cdd8df; }
 #options .skyPart:has(input:disabled) { opacity: 0.7; }
 @media (max-width: 840px) {

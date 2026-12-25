@@ -281,10 +281,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     }
   }
   let scene, temp, prior, grid, corners, triangles, radius, bloomDown, bloomUp
-  let hdrBuffer
   function resize(w, h) {
-    for (const t of [scene, temp, prior, radius, corners, triangles, hdrBuffer, ...(bloomDown ?? []), ...(bloomUp ?? [])]) t?.dispose()
-    hdrBuffer = null
+    for (const t of [scene, temp, prior, radius, corners, triangles, ...(bloomDown ?? []), ...(bloomUp ?? [])]) t?.dispose()
     radius = null
     {
       const half = (k) => target(Math.max(2, w >> k), Math.max(2, h >> k), [map(Math.max(2, w >> k), Math.max(2, h >> k), gl.R16F)])
@@ -620,18 +618,12 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       temp ??= target(scene.w, scene.h, [map(scene.w, scene.h)])
       draw(lens, temp, { source: scene.tex, prior: scene.tex, horizontal: 1, blur: 0 })
     }
-    const master = !debug && !dest && p.hlgOutput
-    if (master) hdrBuffer ??= target(scene.w, scene.h, [map(scene.w, scene.h)])
-    if (!debug) draw(lens, master ? hdrBuffer : dest, {
+    if (!debug) draw(lens, dest, {
       source: sharp ? scene.tex : temp.tex,
       prior: blur > 0 ? prior.tex : scene.tex,
       horizontal: 0,
       blur,
-      ...(master ? { displayHlg: 0 } : {}),
     })
-    if (master) {
-      master(hdrBuffer.tex, scene.w, scene.h, p.pack10)
-    }
     return {
       focus: params.focus,
       level: params.level,

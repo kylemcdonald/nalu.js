@@ -45,7 +45,7 @@ for (let l = 0.4; l <= 0.70001; l += 0.002) {
 const rayleigh = LAMBDA.map((l) => (0.008569 * l ** -4 * (1 + 0.0113 * l ** -2 + 0.00013 * l ** -4)) / 8)
 const ozone = LAMBDA.map((l) => (at(OZONE, l) * 1e-21 * 300 * 2.687e16) / 15)
 
-const FILES = ['common', 'air', 'noise', 'ice', 'cloud', 'grow', 'view', 'march', 'scene', 'lens', 'stars']
+const FILES = ['common', 'air', 'noise', 'ice', 'cloud', 'grow', 'view', 'march', 'scene', 'stars']
 const FULL = `out vec2 uv;
 void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(uv*2.-1.,0.,1.);}`
 
@@ -86,7 +86,6 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
     resolve: ['RESOLVE', common + cloud + view + src.march],
     scene: ['SCENE', common + shade + view + src.scene],
     light: ['LIGHT', common + shade + view + src.scene],
-    lens: ['LENS', src.lens],
     stars: ['STARS', common + src.stars],
   }
   // Compile everything first, then collect, so the driver can work in parallel.
@@ -312,7 +311,6 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
     rods: 0,
     shadowDrift: [0, 0],
     nudge: [0, 0],
-    bare: 0,
     milkyWay: maps.milkyWay,
   }
   for (let k = 0; k < volume; k++) draw('volume', [billows], { slice: k }, { layer: k })
@@ -400,14 +398,10 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
       edgeBearing: p.edgeBearing * rad,
       edgeWave: p.edgeWave,
       show: [+!!p.air, +!!p.ice, +!!p.sheet, +!!p.low],
-      layers: 0,
       shafts: p.shafts,
       glare: p.glare,
       glareWidth: p.glareWidth,
       disc: 1,
-      seaColor: p.seaColor,
-      seaRough: p.seaRough,
-      seaWaves: p.seaWaves,
       aspect: [(0.5 * 540 * camera.aspect) / camera.focal, 270 / camera.focal],
       pose: [camera.pitch, camera.roll, camera.spin, (camera.level - 270) / camera.focal],
     }
@@ -517,7 +511,7 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
   // options: size, scale of the cloud pass, steps along each ray, settle for a still picture.
   function render(p, t, camera, options = {}) {
     p = { ...skyDefaults, ...p }
-    const { width: w = gl.drawingBufferWidth, height: h = gl.drawingBufferHeight, scale = 0.5, steps = 96, settle = 1, dest = null } = options
+    const { width: w = gl.drawingBufferWidth, height: h = gl.drawingBufferHeight, scale = 0.5, steps = 96, settle = 1 } = options
     const lw = Math.max(8, Math.round(w * scale)),
       lh = Math.max(8, Math.round(h * scale))
     if (!frames || frames.w !== w || frames.h !== h || frames.lw !== lw) resize(w, h, lw, lh)
@@ -564,7 +558,7 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
     for (const k of parts) {
       const cut = (x) => [(k * x.w) / split, 0, x.w / split, x.h]
       draw('march', domeLow, { ...domeSet, jitter: 0.5, steps: 56, frameSize: [512, 128], pixel: (2 * Math.PI) / 512 }, { scissor: cut(domeLow[0]) })
-      draw('scene', [dome], { ...domeSet, lowMapped: domeLow[0], domeMap: weather, pixel: (2 * Math.PI) / 1024, disc: 0 }, { scissor: cut(dome) })
+      draw('scene', [dome], { ...domeSet, lowMapped: domeLow[0], pixel: (2 * Math.PI) / 1024, disc: 0 }, { scissor: cut(dome) })
     }
     mipmap(dome)
     const layered = (moving = cloudy || u.sheetDepth > 0)
@@ -576,7 +570,7 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
         const seq = (count * 0.61803399) % 1
         // A sequence that fills the pixel evenly (R2, Roberts 2018).
         const nudge = [((0.5 + count * 0.7548777) % 1) - 0.5, ((0.5 + count * 0.5698403) % 1) - 0.5]
-        draw('march', frames.fresh, { jitter: seq, steps, pixel, frameSize: [lw, lh], nudge, bare: options.sea === false ? 1 : 0 })
+        draw('march', frames.fresh, { jitter: seq, steps, pixel, frameSize: [lw, lh], nudge })
         const view = [...u.pose, ...u.aspect, 0, 0],
           still = t === pastTime && spot.every((v, i) => v === pastSpot[i]) && (k > 0 || String(view) === String(pastView))
         draw('resolve', [past], {
@@ -600,32 +594,10 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
     pastSpot = spot
     pastView = [...u.pose, ...u.aspect, 0, 0]
     stage?.('Sky and stars')
-    draw('light', [light], options.exposure ?? { adaptation: [0, 0, 0, 0], lowSky: [0, 0, 0, 0] })
-    draw('scene', [frames.scene], { lowMapped: frames.low[0], pixel, bare: options.sea === false ? 1 : 0 })
+    draw('light', [light])
+    draw('scene', [frames.scene], { lowMapped: frames.low[0], pixel })
     if (starCount && u.dark && p.stars > 0)
       draw('stars', [frames.scene], { lowMapped: frames.low[0], pixel, lines: h, clouded: layered ? 1 : 0, nowView: [...u.pose, ...u.aspect, 0, 0] }, { points: starCount })
-    const film = p.film ?? {}
-    if (options.camera !== false)
-      draw(
-        'lens',
-        dest,
-        {
-          scene: frames.scene,
-          inspect: options.inspect ?? 0,
-          displayLut: options.displayLut ?? weather,
-          gain: (2 ** p.exposure * (options.stop ?? 1)) / boost,
-          white: [2 ** p.warmth, 1, 2 ** -p.warmth].map((v, i) => v * (i === 1 ? 2 ** (-p.tint / 2) : 2 ** (p.tint / 2))),
-          colour: p.colour,
-          blueHue: p.blueHue,
-          falloff: p.falloff,
-          response: p.response,
-          rods: options.rods ?? 0,
-          asShown: options.displayLut && p.response === 1 ? 1 : 0,
-          soften: p.soften * (h / 540),
-          frameSize: [w, h],
-        },
-        { size: [w, h] },
-      )
     shared = base
     return frames.scene
   }

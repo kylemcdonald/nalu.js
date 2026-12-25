@@ -3,19 +3,18 @@ import { buildOptions, fieldOfView, focalMax, focalMin, focusText, updateRange }
 import { buildSky, buildRecording } from './sky-panel.js'
 import { freeCamera } from './free.js'
 import { frameTimer } from './frame-timer.js'
-import { extendedDisplay } from './display.js'
 import { icon } from './icons.js'
 
 const $ = (name) => document.getElementById(name)
 const stage = $('stage'), panel = $('panel'), options = $('options')
 const tabs = [...panel.querySelectorAll('nav button')]
 const scenes = [...document.querySelectorAll('[data-scene]')]
-const quality = $('quality'), format = $('format'), frameTiming = $('frameTiming')
+const quality = $('quality'), frameTiming = $('frameTiming')
 const query = new URLSearchParams(location.search)
 const requested = query.get('shot')?.toLowerCase()
 const states = new Map(sceneNames.map((name) => [name, createScene(name)]))
 let scene = states.get(requested) ?? states.get('daytime')
-let tab = 0, ocean, timing, hdr, zoomTimeout, markTimeout
+let tab = 0, ocean, timing, zoomTimeout, markTimeout
 let time = 0, last = 0, dirty = true, paused = query.has('paused')
 let frames = 0, elapsed = 0, limit = 2160
 const debug = { view: 0, range: 0.25, rate: 1 }
@@ -42,7 +41,7 @@ function selectScene(name, reset = false) {
   $('fovReadout').hidden = true
   for (const el of scenes) el.setAttribute('aria-pressed', el.dataset.scene === name)
   if (!panel.hidden) showPanel(true)
-  updateDisplay()
+  invalidate()
   if (scene.capeDory) ocean?.prepare(scene).then(invalidate).catch(console.error)
 }
 for (const button of scenes) button.onclick = () => {
@@ -114,7 +113,7 @@ function showPanel(show) {
       invalidate()
     })
   } else {
-    buildOptions(options, tab, tab === 3 ? debug : scene, tab === 3 ? updateDisplay : invalidate, pickFocus)
+    buildOptions(options, tab, tab === 3 ? debug : scene, invalidate, pickFocus)
     if (tab === 2) buildRecording(options, scene, invalidate)
     if (tab === 3) {
       options.prepend(frameTiming)
@@ -184,13 +183,6 @@ document.onkeydown = (e) => {
 window.onresize = invalidate
 document.onvisibilitychange = () => { last = 0 }
 
-function updateDisplay() {
-  format.hidden = !(hdr && scene.displayHlg)
-  hdr?.enable(!format.hidden && format.value === 'hdr' && !debug.view)
-  invalidate()
-}
-format.onchange = updateDisplay
-
 function tick(now) {
   timing?.poll()
   const dt = last ? now - last : 0
@@ -215,8 +207,7 @@ function tick(now) {
     const timed = !frameTiming.hidden
     if (timed) timing ??= frameTimer(ocean.gl, frameTiming, invalidate)
     const stage = timed ? timing.begin() : undefined
-    const hlgOutput = !format.hidden && format.value === 'hdr' && !debug.view ? hdr.present : null
-    const settings = { ...scene, debugView: debug.view, debugRange: debug.range, hlgOutput }
+    const settings = { ...scene, debugView: debug.view, debugRange: debug.range }
     const pose = ocean.render(time, settings, { width, height, stage })
     if (timed) timing.end()
     scene.camera.water = pose.water
@@ -236,17 +227,6 @@ async function init() {
   }
   ocean = await createOcean($('sea'))
   if (scene.capeDory) await ocean.prepare(scene)
-  if (query.get('hdr') === 'live' || matchMedia('(dynamic-range: high)').matches) {
-    format.value = 'hdr'
-    extendedDisplay(ocean.gl, $('highRange'), () => {
-      hdr = null
-      $('highRange').hidden = true
-      updateDisplay()
-    }).then((display) => {
-      hdr = display
-      updateDisplay()
-    }).catch((e) => console.warn('Live HDR unavailable', e))
-  }
   requestAnimationFrame(tick)
 }
 $('sea').onwebglcontextlost = (e) => {

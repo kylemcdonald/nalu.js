@@ -86,4 +86,4 @@ Copy [web/lib](web/lib) into your static assets as a directory. Keep the shaders
 
 The four calibrations are exported by [nalu.js-analyzer](https://github.com/kylemcdonald/nalu.js-analyzer). The renderer runs independently of the recordings, Python and model weights.
 
-The Milky Way texture is derived from [NOIRLab/NSF/AURA/E. Slawik/M. Zamani](https://noirlab.edu/public/images/noirlab2430b/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Stars come from the Yale Bright Star Catalogue. The optional HDR demo uses [Three.js](web/three-hdr-license.md).
+The Milky Way texture is derived from [NOIRLab/NSF/AURA/E. Slawik/M. Zamani](https://noirlab.edu/public/images/noirlab2430b/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Stars come from the Yale Bright Star Catalogue.

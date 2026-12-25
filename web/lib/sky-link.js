@@ -54,7 +54,7 @@ export async function linkSky(gl, gpu) {
       sky.render(params, now, camera, {
         width, height: lines, // Through a long lens the clouds are a thin band, far off and finely cut: draw it at full
         // size and with more steps, or it flickers as the camera turns.
-        ...(view.focal > 1100 ? { scale: 1, steps: 150 } : { scale: 0.5, steps: lines > 900 ? 90 : lines > 640 ? 76 : 62 }), camera: false, sea: false, settle, stage,
+        ...(view.focal > 1100 ? { scale: 1, steps: 150 } : { scale: 0.5, steps: lines > 900 ? 90 : lines > 640 ? 76 : 62 }), settle, stage,
       })
     if (!first.has(id)) {
       draw(base.sim, 2)

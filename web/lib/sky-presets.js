@@ -13,6 +13,5 @@ export const skyDefaults = {
   lowReach: 999, edgeAt: 999, edgeBearing: 0, edgeWave: 2,
   night: true, stars: 1, milky: 1.6, place: 'fulaga', day: 283, // stars of October; `hour` and `north` follow from the sun until they are set
   glare: 0.00002, glareWidth: 0.02,
-  seaColor: [0.02, 0.05, 0.06], seaRough: 0.12, seaWaves: 1,
   exposure: -4, warmth: 0, tint: 0, blueHue: 0, colour: 1, falloff: 0.066, response: 4, soften: 0, follow: 1,
 }
