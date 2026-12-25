@@ -15,7 +15,7 @@ void main(){
   float age=fract(t)*period;
   int k=id+int(mod(floor(t),256.))*193;
   float a=randomAt(k+8000),b=randomAt(k+12000),c=randomAt(k+16000);
-  Emission e=emitted(age,side);
+  Emission e=emitted(age*historyRate+historyPhase,side);
   float drive=sq(e.speed)/(sq(e.speed)+26.);
   float impact=prop?.75:.24+.51*e.hit.x+.87*e.hit.y;
   float z=prop?waterline.w-.47*c:chineStart(e)+.48-1.86*c;

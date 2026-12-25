@@ -1,4 +1,4 @@
-import { rate } from './bow.js'
+import { duration, rate } from './bow.js'
 import contours from './hulls.json' with { type: 'json' }
 import { skiffSlices } from './yamaha.js'
 
@@ -45,10 +45,10 @@ export function hullWaves(gl, map, target, program, draw, mipmap) {
   const patch = target(size, size, [map(size, size)])
   const result = target(size, size, [map(size, size, gl.RGBA16F, true)])
   const wakeStep = [wakeSpan / size, wakeSpan / size]
-  // Three emission times between successive hull readings. Each contributes
+  // Each fixed tick contributes
   // two pairs of divergent waves, two transverse waves, two sheets of
   // entrained air off the flanks and the wash down the middle.
-  const emissions = { strips: 12 * rate * 3 * 9, count: 4 }
+  const emissions = { strips: duration * rate * 9, count: 4 }
   return () => {
     gl.bindFramebuffer(gl.FRAMEBUFFER, patch.fb)
     gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0])

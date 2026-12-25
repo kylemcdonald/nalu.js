@@ -1,5 +1,6 @@
 // Shared by pressure waves, the air shed from the flanks and airborne spray.
 uniform sampler2D voyage;
+uniform float historyPhase,historyRate;
 struct Emission{
   vec2 pos;
   float speed,angle;
@@ -7,13 +8,12 @@ struct Emission{
   vec2 hit;
   vec4 velocity;
 };
-Emission emitted(float age,float side){
-  float time=age*12.;
+Emission emitted(float time,float side){
   int i=int(time);
   vec4 a=texelFetch(voyage,ivec2(i,0),0);
   vec4 b=texelFetch(voyage,ivec2(i+1,0),0);
   vec2 pos=mix(a.xy,b.xy,fract(time));
-  float speed=length(b.xy-a.xy)*12.;
+  float speed=mix(a.w,b.w,fract(time));
   float angle=a.z+atan(sin(b.z-a.z),cos(b.z-a.z))*fract(time);
   vec2 uv=vec2((time+.5)/float(textureSize(bowState,0).x),.125);
   vec4 motion=textureLod(bowState,uv,0.);

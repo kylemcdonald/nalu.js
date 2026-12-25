@@ -1,12 +1,16 @@
 uniform sampler2D soundings,voyage;
 out vec4 frag;
+uniform float historyRate;
+// Balance the hull with twelve readings per second, while the sources
+// themselves and the sampled station pressures run at the full rate.
+const int stride=3;
 vec2 pairAt(int i,int j){
   return vec2(texelFetch(soundings,ivec2(i,j),0).r,texelFetch(soundings,ivec2(i,j+1),0).r);
 }
 vec2 courseRate(int i){
-  vec3 a=texelFetch(voyage,ivec2(i,0),0).xyz;
+  vec4 a=texelFetch(voyage,ivec2(i,0),0);
   vec3 b=texelFetch(voyage,ivec2(i+1,0),0).xyz;
-  return 12.*vec2(length(a.xy-b.xy),atan(sin(a.z-b.z),cos(a.z-b.z)));
+  return vec2(a.w,historyRate*atan(sin(a.z-b.z),cos(a.z-b.z)));
 }
 // Causal response to the plane under the hull. The light skiff reacts
 // more quickly and banks under power, the yacht heels under sail.
@@ -16,7 +20,7 @@ vec3 attitudeAt(int i,vec2 rate){
   for(int k=0;k<16;k++){
     float t=(float(k)+.5)/12.;
     vec3 w=t*exp(-t*damping);
-    vec2 aft=pairAt(i+k,0),mid=pairAt(i+k,2),fore=pairAt(i+k,4);
+    vec2 aft=pairAt(i+k*stride,0),mid=pairAt(i+k*stride,2),fore=pairAt(i+k*stride,4);
     vec2 beam=mix(mid,.5*(aft+fore),motorBoat?.54:.5);
     sum+=w*vec3(.5*(beam.x+beam.y),.5*dot(fore-aft,vec2(1.)),beam.x-beam.y);
     total+=w;
@@ -45,20 +49,20 @@ vec2 contactAt(int i,vec3 plane){
   return pairAt(i,6)-(plane.x+lip.y*sin(plane.y)+vec2(lip.x,-lip.x)*sin(plane.z));
 }
 void main(){
-  int i=min(int(gl_FragCoord.x),textureSize(soundings,0).x-20);
+  int i=min(int(gl_FragCoord.x),textureSize(soundings,0).x-20*stride);
   vec2 rate=courseRate(i);
   vec3 plane=attitudeAt(i,rate);
   if(gl_FragCoord.y<1.){frag=vec4(plane,rate.y);return;}
-  vec3 prior=attitudeAt(i+2,courseRate(i+2));
+  vec3 prior=attitudeAt(i+2*stride,courseRate(i+2*stride));
   if(gl_FragCoord.y>2.){
     int side=int(gl_FragCoord.y)-2;
-    vec4 v=(relativeWater(i,side,plane)-relativeWater(i+2,side,prior))*6.;
+    vec4 v=(relativeWater(i,side,plane)-relativeWater(i+2*stride,side,prior))*6.;
     frag=.4*tanh(v/.4);
     return;
   }
   // Pressure head and entrained air on each side of the flared bow.
   vec2 depth=contactAt(i,plane);
-  vec2 entry=6.*(depth-contactAt(i+2,prior));
+  vec2 entry=6.*(depth-contactAt(i+2*stride,prior));
   vec2 face=(pairAt(i,6)-pairAt(i,4))/(stationAt(0,3).y-stationAt(0,2).y)-plane.y;
   if(motorBoat){
     depth+=.17;

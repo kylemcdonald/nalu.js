@@ -3,9 +3,20 @@
 // Each probe evaluates the past sea at its own position and time. This
 // also reconstructs the wake before frame zero and after a seek.
 import { N } from './spectrum.js'
-const count = 1536,
-  samples = 336
-export const rate = 12
+export const rate = 36, duration = 12
+// Include the filter history for the oldest impact.
+const count = 1536, samples = (duration + 2) * rate
+
+// Anchor samples to simulation ticks. A moving difference of positions
+// across a throttle change would give a different speed to a wave that
+// already left the boat. Keep fractional time for the eye and wave ages.
+export function sampleCourse(values, t, course) {
+  const tick = Math.floor(t * rate) + 1
+  for (let i = 0; i < values.length / 4; i++)
+    values.set(course((tick - i) / rate), 4 * i)
+  return { tick, phase: tick - t * rate }
+}
+
 export function quadrature(seed, tiles) {
   const entries = []
   for (const c of [0, 2]) {
@@ -57,15 +68,11 @@ export function bowHistory(gl, map, target, program, draw) {
       upload(modes, count, 2, sea.probes)
       lastSeed = sea.modes
     }
-    for (let i = 0; i < samples; i++) {
-      const time = t - i / rate
-      const [x, z, angle] = course(time)
-      values.set([x, z, angle, time], 4 * i)
-    }
+    const { tick, phase } = sampleCourse(values, t, course)
     upload(path, samples, 1, values)
-    draw(soundings, partial, { voyage: path, frequencies: modes, groupSize: count / groups })
+    draw(soundings, partial, { voyage: path, historyTick: tick, historyRate: rate, frequencies: modes, groupSize: count / groups })
     draw(reduce, water, { partial: partial.tex })
-    draw(hull, response, { soundings: water.tex, voyage: path })
-    return { bowState: response.tex, voyage: path }
+    draw(hull, response, { soundings: water.tex, voyage: path, historyRate: rate })
+    return { bowState: response.tex, voyage: path, historyPhase: phase, historyRate: rate }
   }
 }

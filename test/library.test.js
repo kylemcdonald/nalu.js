@@ -7,6 +7,7 @@ import {
 } from 'nalu.js'
 import { yamaha23, skiffSections } from '../web/lib/yamaha.js'
 import { yachtAt } from '../web/lib/scenes.js'
+import { rate, sampleCourse } from '../web/lib/bow.js'
 import { doryWake, skiffWake, pressureSources } from '../web/lib/wake.js'
 import { resources } from '../web/lib/resources.js'
 import { chapters } from '../web/guide-text.js'
@@ -183,6 +184,23 @@ test('changing throttle preserves earlier wake samples and never moves the hull 
   assert.deepEqual(at(7), [...stop, 0])
   assert.deepEqual(at(-1), before)
   assert.throws(() => setMotorSpeed(scene, 2, -1), RangeError)
+})
+
+test('a sudden stop never changes the speed or position of an old wave source', () => {
+  const scene = createScene('speedboat'), stop = 1.704
+  const at = t => speedboatAt(t, scene)
+  const history = new Float32Array(4 * rate * 3)
+  const tick = Math.floor(stop * rate)
+  const original = Float32Array.from(at(tick / rate))
+  setMotorSpeed(scene, stop, 0)
+  for (let i = 0; i < 240; i++) {
+    const t = stop + i / 120
+    const sample = sampleCourse(history, t, at)
+    const offset = 4 * (sample.tick - tick)
+    assert.deepEqual(history.slice(offset, offset + 4), original)
+    assert.equal(history[offset - 1], 0)
+    assert.ok(Math.abs((sample.tick - sample.phase) / rate - t) < 1e-12)
+  }
 })
 
 test('unsupported contexts fail before allocating, and allocations are released once', async () => {

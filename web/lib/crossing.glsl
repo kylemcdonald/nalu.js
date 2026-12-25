@@ -2,9 +2,10 @@
 // surface to the older waves only. The fresh pressure field is already
 // supporting the boat, so feeding it back here would lift the hull twice.
 uniform sampler2D wavePatch;
+uniform float historyPhase;
 out vec4 frag;
 void main(){
-  vec4 pose=texelFetch(bowState,ivec2(0,0),0);
+  vec4 pose=mix(texelFetch(bowState,ivec2(0,0),0),texelFetch(bowState,ivec2(1,0),0),historyPhase);
   vec2 beam=vec2(0.);
   float pitchChange=0.;
   for(int j=0;j<4;j++){

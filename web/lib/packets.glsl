@@ -8,8 +8,9 @@ void main(){
   int strip=gl_InstanceID/9,lane=gl_InstanceID%9;
   source=lane/2; // bow, stern, transverse pair, flank foam, centre wash
   float side=lane%2==0?-1.:1.;
-  float age=(float(strip)+.5)/36.;
-  Emission e=emitted(age,side);
+  float sampleIndex=float(strip+1);
+  float age=(sampleIndex-historyPhase)/historyRate;
+  Emission e=emitted(sampleIndex,side);
   float speed=e.speed,beam=waterline.x;
   float u2=sq(speed),drive=u2/(u2+.82*9.81*beam);
   float impact=.72+.41*e.hit.x+1.12*e.hit.y;
@@ -74,7 +75,8 @@ void main(){
   }
   // Normalize along a crest by distance travelled and drain the last
   // seconds of history smoothly, including after a change of throttle.
-  float weight=speed/36.*.56419/spread*(1.-smoothstep(8.,12.,age));
+  float interval=min(age,1./historyRate);
+  float weight=speed*interval*.56419/spread*(1.-smoothstep(8.,12.,age));
   energy=vec4(weight*h*wakeHeight,weight*air*breaking,age,width);
   vec2 corner=vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.;
   offset=vec2((source<2?4.7:2.45)*width,2.55)*corner;
