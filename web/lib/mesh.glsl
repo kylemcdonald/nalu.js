@@ -34,7 +34,7 @@ void main(){
   float coarser=loosen>0.?mix(.48,5.,smoothstep(.13,1.,cell)*smoothstep(24.,68.,length(pos))):.48;
   float lod=log2(max(coarser*cell,.00001)*float(N));
   vec3 offset=heave(pos,length(pos),cell,lod);
-  if(capeDory)offset.y+=wakeSurface(pos+boat+offset.xz,cell).x;
+  if(boatEnabled)offset.y+=wakeSurface(pos+boat+offset.xz,cell).x;
   // Keep a closed perimeter off screen even with the lens just above
   // the crests. Only the extra rows and columns outside the view taper.
   offset*=1.-(1.-skim)*smoothstep(.90,1.,abs(uv.x*2.-1.));

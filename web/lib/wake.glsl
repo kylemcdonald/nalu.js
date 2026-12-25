@@ -1,8 +1,10 @@
 uniform vec4 yacht,trail;
 uniform sampler2D hullMirror,bowState,yachtDepth;
 uniform float foam,wakeWidth,wakeHeight,heel,immersion,breaking;
-// Cape Dory 27. Four pressure stations on each side of the waterline.
+// Four pressure stations on each side of the waterline.
 vec2 stationAt(int side,int station){
+  if(motorBoat)
+    return vec2(vec4(.61,.69,.58,.46)[station]*(side==0?-1.:1.),vec4(-2.8,-.9,.85,1.75)[station]);
   float x=vec4(.61,.98,.49,.395)[station]*(side==0?-1.:1.);
   return vec2(x,vec4(-2.43,0.,2.32,3.02)[station]);
 }
@@ -10,12 +12,13 @@ vec2 stationAt(int side,int station){
 vec3 solarProject(vec3 pos){
   vec3 right=vec3(cos(sunX),0.,-sin(sunX));
   vec3 up=cross(sun(),right);
-  vec3 p=pos-vec3(yacht.x,4.1,yacht.y);
+  vec3 p=pos-vec3(yacht.x,motorBoat?.35:4.1,yacht.y);
+  if(motorBoat)return vec3(dot(p,right),dot(p,up),-dot(p,sun()))/4.9;
   return vec3(dot(p,right)/6.,dot(p,up)/8.8,-dot(p,sun())/11.);
 }
 float sailLight(vec3 pos,float incidence){
   vec3 s=.5+.5*solarProject(pos);
-  if(!capeDory||any(greaterThan(abs(s-.5),vec3(.498))))return 1.;
+  if(!boatEnabled||any(greaterThan(abs(s-.5),vec3(.498))))return 1.;
   float z=s.z-(.00063+.0012*(1.-abs(incidence)));
   float sum=0.;
   for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
@@ -62,7 +65,13 @@ vec4 wakeAt(vec2 q,float cell){
   f.y/=wakeWidth;
   return f;
 }
+vec4 motorWake(vec2 pos,float cell){
+  vec2 uv=pos/wakeSize.xy+.5;
+  if(any(greaterThan(abs(uv-.5),vec2(.498))))return vec4(0.);
+  return textureLod(wakeMap,uv,max(0.,log2(cell*float(textureSize(wakeMap,0).x)/wakeSize.x)));
+}
 vec3 wakeSurface(vec2 pos,float cell){
+  if(motorBoat)return motorWake(pos,cell).xyz;
   vec3 wave=wakeAt(relativeHull(pos),cell).xyz;
   wave.yz=turn(yacht.z)*wave.yz;
   return wave;
@@ -71,27 +80,39 @@ vec3 wakeSurface(vec2 pos,float cell){
 const vec2 REACH=vec2(4.,1.);
 vec3 foamFromHull(vec3 col,vec2 pos,vec2 q,float footprint,vec3 n,float sunlit){
   // Water stirred up long ago lies in larger, slower whirls: push the edges of the foam about.
-  float bow=wakeSize.z-8.4,aft=max(0.,bow-q.y),age=aft/max(.4,yacht.w);
-  vec2 p=pos+vec2(.07,.112)*age;
-  // The whirls below move a point by less than a metre. Past that the map has no foam to move.
-  vec2 far=abs(vec2((q.x-oldTrail(q.y))/wakeWidth,q.y-wakeSize.z+.5*wakeSize.y))-.5*wakeSize.xy;
-  if(far.x>REACH.x||far.y>REACH.y)return col;
-  float swirl=fbm(p*.72+vec2(.08,-.07)*clock);
-  float micro=fbm(p*5.2+.09*clock+1.67*swirl);
-  float density=foam*wakeAt(q+vec2(1.6*swirl,1.1*micro)*min(.55,.05+.05*aft),max(footprint,.02+.006*aft)).w;
-  // The sloop leaves a bright curl beside the hull. Most of the white
-  // bubbles have dispersed a few seconds after the stern passes.
-  density*=1.-.46*smoothstep(2.4,6.8,age);
+  vec2 p=pos;
+  float density,swirl,micro,fresh;
+  if(motorBoat){
+    // A previous pass can be ahead of us, or crossing under us. Anchor the
+    // eddies to the water even while the boat changes heading.
+    if(motorWake(pos,max(footprint,.41)).a<.001)return col;
+    swirl=fbm(p*.83+vec2(.09,-.13)*clock);
+    micro=fbm(p*4.9+.135*clock+1.92*swirl);
+    vec2 eddy=vec2(swirl+.42*micro,fbm(p*1.184-.127*clock)-.33*micro);
+    density=foam*motorWake(pos+.97*eddy,footprint).a;
+    density*=max(.12,1.+1.05*swirl+1.29*micro);
+    fresh=.86*smoothstep(.22,2.06,density);
+  }else{
+    float bow=wakeSize.z-8.4,aft=max(0.,bow-q.y),age=aft/max(.4,yacht.w);
+    p+=vec2(.07,.112)*age;
+    vec2 far=abs(vec2((q.x-oldTrail(q.y))/wakeWidth,q.y-wakeSize.z+.5*wakeSize.y))-.5*wakeSize.xy;
+    if(far.x>REACH.x||far.y>REACH.y)return col;
+    swirl=fbm(p*.72+vec2(.08,-.07)*clock);
+    micro=fbm(p*5.2+.09*clock+1.67*swirl);
+    density=foam*wakeAt(q+vec2(1.6*swirl,1.1*micro)*min(.55,.05+.05*aft),max(footprint,.02+.006*aft)).w;
+    density*=1.-.46*smoothstep(2.4,6.8,age);
+    fresh=exp(-age*.55);
+  }
   if(density<.003)return col;
   float flecks=(noise(p*35.+micro*3.5)-.5)*(1.-smoothstep(.01,.13,footprint));
   float bubbles=.66*swirl+.73*micro+.31*flecks;
   // As a bubble sheet drains, clear cells open in it and leave rims, stretched along the
   // course. The pattern keeps to the water, so the boat leaves it behind.
-  vec2 lattice=turn(-yacht.z)*p*vec2(2.84,1.69)+1.83*vec2(swirl,micro)+.065*clock;
+  vec2 lattice=(motorBoat?p:turn(-yacht.z)*p)*vec2(2.84,1.69)+1.83*vec2(swirl,micro)+.065*clock;
   float seam=abs(noise(lattice+vec2(.36*micro,.28*swirl))-.5+.32*micro+.14*swirl);
   float ribbon=1.-smoothstep(.012,.127,seam);
   ribbon=mix(ribbon,.304,smoothstep(.034,.24,footprint));
-  float fresh=exp(-age*.55);
+
   float solid=smoothstep(.34,.95,density+(1.1-.5*fresh)*bubbles*sqrt(density));
   float lace=ribbon*smoothstep(.05,.42,density)*(.95-.35*fresh);
   float holes=(1.-fresh)*smoothstep(.035,.277,seam+.19*micro)*.8;
@@ -110,6 +131,8 @@ vec3 churn(vec3 col,vec3 surfacePoint,float footprint,vec3 n,vec3 reflected){
   vec2 pos=surfacePoint.xz;
   vec2 q=relativeHull(pos);
   float aft=3.63-q.y;
+  if(motorBoat && dot(q,q)>81.)
+    return foam>0.?foamFromHull(col,pos,q,footprint,n,1.):col;
   if(aft< -10.||aft>85.||abs(q.x)>26.)return col;
   vec3 eyeRay=normalize(surfacePoint-vec3(boat.x,height,boat.y));
   float distanceAhead=dot(yacht.xy-pos,eyeRay.xz)/max(.02,dot(eyeRay.xz,eyeRay.xz));

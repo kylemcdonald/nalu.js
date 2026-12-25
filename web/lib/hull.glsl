@@ -1,4 +1,4 @@
-uniform sampler2D soundings;
+uniform sampler2D soundings,voyage;
 out vec4 frag;
 vec2 pairAt(int i,int j){
   return vec2(texelFetch(soundings,ivec2(i,j),0).r,texelFetch(soundings,ivec2(i,j+1),0).r);
@@ -34,8 +34,38 @@ vec4 relativeWater(int i,int side,vec3 plane){
   }
   return water;
 }
+// The open boat rides mostly on the afterbody as it comes onto plane.
+// Use the past heading difference modulo a revolution for the bank angle.
+void planingResponse(int i){
+  vec4 now=texelFetch(voyage,ivec2(i,0),0);
+  vec4 then=texelFetch(voyage,ivec2(i+1,0),0);
+  float speed=length(now.xy-then.xy)*12.;
+  float yawRate=12.*atan(sin(now.z-then.z),cos(now.z-then.z));
+  float plane=smoothstep(2.,8.,speed);
+  vec3 sum=vec3(0.),total=vec3(0.);
+  for(int k=0;k<10;k++){
+    float t=(float(k)+.5)/12.;
+    vec3 w=t*exp(-t*vec3(15.,11.,7.));
+    vec2 aft=pairAt(i+k,0),mid=pairAt(i+k,2),fore=pairAt(i+k,4);
+    vec2 beam=.27*aft+.46*mid+.27*fore;
+    sum+=w*vec3(.5*(beam.x+beam.y),dot(fore-aft,vec2(.5/3.65)),(beam.x-beam.y)/1.25);
+    total+=w;
+  }
+  vec3 sea=sum/total;
+  float trim=.04*plane+.83*atan(sea.y);
+  float lift=sea.x+.86*trim+.025*plane+.235-immersion;
+  float bank=.53*atan(speed*yawRate/9.81)+.58*atan(sea.z);
+  if(gl_FragCoord.y<1.){frag=vec4(lift,trim,bank,yawRate);return;}
+  // At each chine, compare the oncoming slope to the running trim.
+  vec2 depth=pairAt(i,6)-(lift+1.75*sin(trim)+vec2(.46,-.46)*sin(bank)-.17);
+  vec2 face=(pairAt(i,6)-pairAt(i,4))/.9-trim;
+  vec2 entry=speed*max(vec2(0.),.19+face);
+  vec2 head=clamp(.66*depth+entry*entry/19.62,0.,.36);
+  frag=vec4(smoothstep(-.02,.16,head)*smoothstep(-.17,.02,depth),head);
+}
 void main(){
   int i=min(int(gl_FragCoord.x),textureSize(soundings,0).x-20);
+  if(motorBoat){planingResponse(i);return;}
   vec3 plane=attitudeAt(i);
   if(gl_FragCoord.y<1.){frag=vec4(plane,1.);return;}
   if(gl_FragCoord.y>2.){

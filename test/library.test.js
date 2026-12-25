@@ -2,20 +2,24 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import {
-  createScene, createOcean, sceneNames, setWeather, skyNames, places, setSky,
+  createScene, createOcean, sceneNames, setWeather, skyNames, places, setSky, speedboatAt, setMotorSpeed,
   sunAt, hourOf, starFrame, angularFrequency, bandTiles, spectrum, N,
 } from 'nalu.js'
+import { yamaha23 } from '../web/lib/yamaha.js'
 import { yachtAt } from '../web/lib/scenes.js'
 import { resources } from '../web/lib/resources.js'
 import { chapters } from '../web/guide-text.js'
 
-test('all four scenes have independent state and the same editable fields', () => {
-  assert.deepEqual(sceneNames, ['daytime', 'sunset', 'cloudy', 'sailing'])
+test('all scenes have independent state and the same editable fields', () => {
+  assert.deepEqual(sceneNames, ['daytime', 'sunset', 'cloudy', 'sailing', 'speedboat'])
   const base = createScene()
   for (const name of sceneNames) {
     const a = createScene(name), b = createScene(name)
     assert.deepEqual(Object.keys(a).sort(), Object.keys(base).sort())
     assert.equal(a.capeDory, name === 'sailing')
+    assert.equal(a.motorBoat, name === 'speedboat')
+    assert.equal(a.followBoat, a.motorBoat)
+    a.throttle.push({ time: 0 })
     a.camera.pos[0]++
     a.tiles[1]++
     a.sim.lowShift[0]++
@@ -92,6 +96,54 @@ test('Cape Dory moves independently of the viewer', () => {
   assert.deepEqual(yachtAt(0), initial)
   assert.notDeepEqual(yachtAt(3), initial)
   assert.deepEqual(scene.camera.pos, [17, 42])
+})
+
+test('the Yamaha has a 23 ft hull and a separate outboard behind the transom', () => {
+  const { verts, indices } = yamaha23()
+  assert.equal(verts.length % 10, 0)
+  assert.equal(indices.length % 3, 0)
+  assert.ok(verts.every(Number.isFinite))
+  assert.ok(indices.every(i => Number.isInteger(i) && i >= 0 && i < verts.length / 10))
+  const band = [], motor = []
+  for (let i = 0; i < verts.length; i += 10) {
+    if (verts[i + 6] === 1 && verts[i + 7] === 0.57) band.push(verts[i + 2])
+    if (verts[i + 2] < -3.7) motor.push(verts[i + 1])
+  }
+  assert.ok(Math.abs(Math.max(...band) - Math.min(...band) - 23 * 0.3048) < 1e-6)
+  assert.ok(Math.min(...motor) < -0.25 && Math.max(...motor) > 0.8)
+})
+
+test('the motor course crosses itself and reports the velocity along its tangent', () => {
+  const scene = createScene('speedboat')
+  const scale = Math.hypot(30, 19) / scene.motorSpeed
+  const crossing = (Math.PI - 2.57) * scale
+  const dt = 1e-4
+  for (const t of [-10, 0, crossing, crossing + Math.PI * scale / 2, crossing + Math.PI * scale]) {
+    const [x, z, heading, speed] = speedboatAt(t, scene)
+    const past = speedboatAt(t - dt, scene), future = speedboatAt(t + dt, scene)
+    assert.ok(Math.abs((future[0] - past[0]) / (2 * dt) - speed * Math.sin(heading)) < 1e-6)
+    assert.ok(Math.abs((future[1] - past[1]) / (2 * dt) - speed * Math.cos(heading)) < 1e-6)
+    assert.ok(Math.abs(x) <= 30 && Math.abs(z) <= 9.5)
+  }
+  const first = speedboatAt(crossing, scene), second = speedboatAt(crossing + Math.PI * scale, scene)
+  assert.ok(Math.hypot(...first.slice(0, 2), ...second.slice(0, 2)) < 1e-10)
+  assert.ok(Math.abs(first[2] - second[2]) > 1)
+  assert.ok(speedboatAt(crossing + Math.PI * scale / 2, scene)[3] < first[3])
+})
+
+test('changing throttle preserves earlier wake samples and never moves the hull instantly', () => {
+  const scene = createScene('speedboat')
+  const at = t => speedboatAt(t, scene)
+  const before = at(-1), stop = at(3).slice(0, 3)
+  setMotorSpeed(scene, 3, 0)
+  assert.deepEqual(at(6), [...stop, 0])
+  setMotorSpeed(scene, 8, 5)
+  setMotorSpeed(scene, 8, 8)
+  assert.deepEqual(at(8).slice(0, 3), stop)
+  assert.notDeepEqual(at(10).slice(0, 3), stop)
+  assert.deepEqual(at(7), [...stop, 0])
+  assert.deepEqual(at(-1), before)
+  assert.throws(() => setMotorSpeed(scene, 2, -1), RangeError)
 })
 
 test('unsupported contexts fail before allocating, and allocations are released once', async () => {

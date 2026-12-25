@@ -4,8 +4,8 @@
 // also reconstructs the wake before frame zero and after a seek.
 import { N } from './spectrum.js'
 const count = 1536,
-  samples = 336,
-  rate = 12
+  samples = 336
+export const rate = 12
 export function quadrature(seed, tiles) {
   const entries = []
   for (const c of [0, 2]) {
@@ -52,20 +52,20 @@ export function bowHistory(gl, map, target, program, draw) {
     gl.bindTexture(gl.TEXTURE_2D, tex)
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.FLOAT, v)
   }
-  return (t, sea, yachtAt) => {
+  return (t, sea, course) => {
     if (sea.modes !== lastSeed) {
       upload(modes, count, 2, sea.probes)
       lastSeed = sea.modes
     }
     for (let i = 0; i < samples; i++) {
       const time = t - i / rate
-      const [x, z, angle] = yachtAt(time)
+      const [x, z, angle] = course(time)
       values.set([x, z, angle, time], 4 * i)
     }
     upload(path, samples, 1, values)
     draw(soundings, partial, { voyage: path, frequencies: modes, groupSize: count / groups })
     draw(reduce, water, { partial: partial.tex })
-    draw(hull, response, { soundings: water.tex })
-    return response.tex
+    draw(hull, response, { soundings: water.tex, voyage: path })
+    return { bowState: response.tex, voyage: path }
   }
 }

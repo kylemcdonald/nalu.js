@@ -7,6 +7,7 @@ layout(location=0) out vec4 frag;
 layout(location=1) out vec4 relief;
 #endif
 uniform float mirrorBoat;
+uniform sampler2D decals;
 float thread(float u,float w){
   float px=max(.0002,fwidth(u));
   return (1.-smoothstep(w,w+px,abs(fract(u+.5)-.5)))*(1.-smoothstep(.16,.52,px));
@@ -44,7 +45,12 @@ void main(){
   float cells=thread(local.x*10.8,.028)+thread(local.z*12.,.038)+.35*thread(local.z*36.,.014);
   float wet=1.-smoothstep(-.08,.185,pWorld.y+.038*stain);
   float sail=finish==2?1.:0.;
-  if(finish==0||finish==5){
+  if(finish==12){
+    vec4 decal=texture(decals,pigment.xy);
+    if(decal.a<.45)discard;
+    albedo=decal.rgb;
+    rough=.28;
+  }else if(finish==0||finish==5){
     // A clear coat over aged GRP. The wet band follows the actual sea.
     rough=mix(.272+.034*stain,.125,wet);
     albedo*=1.-.081*wet+.024*stain;

@@ -414,7 +414,7 @@ void shade(){
     fineBand*=vec4(vec2(amp),vec2(amp*amp));
   }
   vec2 slope=turn(-.274)*(A.xy+rot*B.xy+longRot*C.xy+fineBand.xy)+crossSlope;
-  if(capeDory)slope+=wakeSurface(view.xz+boat,footprint).yz;
+  if(boatEnabled)slope+=wakeSurface(view.xz+boat,footprint).yz;
   vec3 n=normalize(vec3(slope.x,1,slope.y));
   float nv=max(0.,-dot(v,n));
   vec3 r=reflect(v,n);
@@ -505,7 +505,7 @@ void shade(){
   lit=mix(lit,air,thick);
   if(aboveClouds){vec4 low=textureLod(simLow,gl_FragCoord.xy/size,0.);lit=lit*low.a+simCamera(low.rgb);}
   vec3 col=255.*encode(lit);
-  if(capeDory)
+  if(boatEnabled)
     col=255.*fromPaint(churn(255.*toPaint(col/255.),view+vec3(boat.x,height,boat.y),footprint,n,r)/255.);
   if(edge<1.)col=mix(255.*sky(a,0.,0.),col,edge);
   frag=vec4(max(col/255.,vec3(0)),min(SPOT,sunSpot));

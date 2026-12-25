@@ -1,5 +1,7 @@
 import { hullWaves, wakeSize } from './wake.js'
-import { presets, yachtAt, trail } from './scenes.js'
+import { planingWaves, motorWakeSize } from './planing.js'
+import { yamaha23, yamahaBadges } from './yamaha.js'
+import { presets, yachtAt, trail, speedboatAt } from './scenes.js'
 import { bowHistory, quadrature } from './bow.js'
 import { capeDory } from './dory.js'
 import { uploadBoat } from './boat-mesh.js'
@@ -50,6 +52,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     'coc',
     'wake',
     'wash',
+    'packets',
+    'rollers',
     'contact',
     'sailing',
     'soundings',
@@ -120,7 +124,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     if (!blurs.has(r)) blurs.set(r, program('lens', '', ['RESPONSE ' + r + '.']))
     return blurs.get(r)
   }
-  const sea = program('sea', 'sea', ['LEADING ' + (leading ? 0 : 2)])
+  const provoking = 'LEADING ' + (leading ? 0 : 2)
+  const sea = program('sea', 'sea', [provoking])
   const water = program('water', 'light')
   const air = program('air', 'far')
   const skyLink = await linkSky(gl, gpu)
@@ -281,15 +286,28 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
   const longField = target(N, N, longMaps)
   // Water-only users never allocate hull meshes, shadow maps, soundings or a worker.
   let vessel
-  function boatResources() {
-    return vessel ??= {
+  function boatResources(motor) {
+    vessel ??= {
       computeWake: bowHistory(gl, map, target, program, draw),
-      wakes: hullWaves(gl, map, target, program, draw, mipmap),
       shadeMap: target(1024, 1024, [], 'texture'),
       mirror: target(896, 512, [map(896, 512, gl.RGBA8, true)], true),
       sailing: program('paint', 'sailing'),
-      dory: uploadBoat(gl, gpu, capeDory()),
     }
+    if (motor) {
+      if (!vessel.yamaha) {
+        vessel.openSea = program('sea', 'sea', [provoking, 'OPEN_HULL'])
+        vessel.yamaha = uploadBoat(gl, gpu, yamaha23())
+        vessel.planing = planingWaves(gl, map, target, program, draw, mipmap)
+        const badges = yamahaBadges()
+        vessel.decals = map(badges.width, badges.height, gl.RGBA8, true)
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, badges)
+        mipmap(vessel.decals)
+      }
+    } else {
+      vessel.dory ??= uploadBoat(gl, gpu, capeDory())
+      vessel.wakes ??= hullWaves(gl, map, target, program, draw, mipmap)
+    }
+    return vessel
   }
   let scene, temp, prior, grid, corners, triangles, radius, bloomDown, bloomUp
   function resize(w, h) {
@@ -378,9 +396,10 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
   function prepareSea(p) {
     const next = waterState(p)
     const key = spectrumKey(next)
-    if (job?.key === key && job.ship === p.capeDory) return job.promise
+    const ship = p.capeDory || p.motorBoat
+    if (job?.key === key && job.ship === ship) return job.promise
     job?.cancel()
-    if (typeof Worker === 'undefined' || (prepared?.key === key && (!p.capeDory || prepared.probes))) return
+    if (typeof Worker === 'undefined' || (prepared?.key === key && (!ship || prepared.probes))) return
     let task
     try {
       task = new Worker(new URL('spectrum-worker.js', import.meta.url), { type: 'module' })
@@ -395,7 +414,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       job = null
       finish()
     }
-    job = { key, promise, cancel, ship: p.capeDory }
+    job = { key, promise, cancel, ship }
     task.onmessage = ({ data }) => {
       if (job?.promise === promise) prepared = { key, ...data }
       cancel()
@@ -422,6 +441,9 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
   }
   function resolve(t, id, p) {
     const camera = p.camera
+    const boatEnabled = p.capeDory || p.motorBoat
+    const course = p.motorBoat ? (time) => speedboatAt(time, p) : yachtAt
+    const yacht = boatEnabled ? course(t) : [0, 0, 0, 0]
     const params = {
       grazingSlope: 0,
       mirrorBoat: 0,
@@ -429,9 +451,9 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       yachtDepth: noiseMap,
       bowState: noiseMap,
       wakeMap: noiseMap,
-      wakeSize,
-      trail,
-      yacht: p.capeDory ? yachtAt(t) : [0, 0, 0, 0],
+      wakeSize: p.motorBoat ? motorWakeSize : wakeSize,
+      trail, yacht, boatEnabled, course,
+      decals: noiseMap,
       displayLut,
       ...p,
       // Some fits put all short waves in the continuous tail. If the tail
@@ -448,9 +470,9 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       spin: camera.yaw,
       pitch: camera.pitch,
       height: camera.height,
-      boat: camera.pos,
+      boat: p.followBoat ? camera.pos.map((x, i) => x + yacht[i]) : camera.pos,
       loosen: 0.42,
-      paintStop: p.capeDory ? 2 ** 1.1 : 1,
+      paintStop: boatEnabled ? 2 ** 1.1 : 1,
       sunX: p.sunX * rad,
       sunH: p.sim.sunElevation * rad,
       sceneDepth: scene.depth,
@@ -478,7 +500,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
   }
   function loadSeed(slot, p) {
     const key = spectrumKey(p)
-    const ship = p.capeDory
+    const ship = p.capeDory || p.motorBoat
     if (slot.key === key) {
       if (ship) slot.probes ??= quadrature(slot.modes, bandTiles(p))
       return
@@ -555,25 +577,28 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     // Never under water, whatever the caller asked for.
     if (low) params.height = Math.max(params.height, under + 0.12)
     const view = scene
-    if (p.capeDory) {
-      const { computeWake, wakes, dory, sailing, shadeMap, mirror } = boatResources()
+    let hull
+    if (params.boatEnabled) {
+      const { computeWake, sailing, shadeMap, mirror } = boatResources(p.motorBoat)
+      hull = p.motorBoat ? vessel.yamaha : vessel.dory
+      if (p.motorBoat) params.decals = vessel.decals
       params.hullMirror = mirror.tex
       stage?.('Hull motion')
-      params.bowState = computeWake(t, primary, yachtAt)
+      Object.assign(params, computeWake(t, primary, params.course))
       stage?.('Hull waves')
-      params.wakeMap = wakes.update(params.bowState)
+      params.wakeMap = p.motorBoat ? vessel.planing() : vessel.wakes.update(params.bowState)
       gl.enable(gl.DEPTH_TEST)
       stage?.('Boat shadows')
       gl.bindFramebuffer(gl.FRAMEBUFFER, shadeMap.fb)
       gl.clear(gl.DEPTH_BUFFER_BIT)
-      draw(sailing, shadeMap, { mirrorBoat: 2 }, dory)
+      draw(sailing, shadeMap, { mirrorBoat: 2 }, hull)
       params.yachtDepth = shadeMap.depth
       stage?.('Boat reflections')
       gl.bindFramebuffer(gl.FRAMEBUFFER, mirror.fb)
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
       gl.enable(gl.DEPTH_TEST)
-      draw(sailing, mirror, { mirrorBoat: 1 }, dory)
+      draw(sailing, mirror, { mirrorBoat: 1 }, hull)
       gl.disable(gl.DEPTH_TEST)
       mipmap(mirror.tex)
     }
@@ -588,7 +613,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     gl.clearBufferuiv(gl.COLOR, 0, [0, 0, 0, 0])
     gl.clear(gl.DEPTH_BUFFER_BIT)
     gl.enable(gl.DEPTH_TEST)
-    draw(sea, triangles, { corners: corners.tex }, { strips: grid[1], count: 2 * (grid[0] + 1) })
+    draw(p.motorBoat ? vessel.openSea : sea, triangles, { corners: corners.tex }, { strips: grid[1], count: 2 * (grid[0] + 1) })
     if (!inspect) {
       // Only where no wave hides the sky.
       stage?.('Sky background')
@@ -608,10 +633,10 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     }
     const debug = params.debugView > 0
     if (debug) draw(copyWater, dest, { source: scene.tex })
-    else if (p.capeDory) {
+    else if (hull) {
       stage?.('Boat geometry')
       gl.enable(gl.DEPTH_TEST)
-      draw(vessel.sailing, scene, {}, vessel.dory)
+      draw(vessel.sailing, scene, {}, hull)
       gl.disable(gl.DEPTH_TEST)
     }
     // Glints and the sun itself, spread through the lens.
@@ -653,11 +678,11 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       spin: params.spin,
       pitch: params.pitch,
       pos: [...params.boat],
-      yacht: p.capeDory ? params.yacht : null,
+      yacht: params.boatEnabled ? params.yacht : null,
       height: params.height,
       water: low ? under : 0,
       north: p.north,
-      settling: skyLink.settling || (p.capeDory && vessel.wakes.settling),
+      settling: skyLink.settling || (!p.motorBoat && p.capeDory && vessel.wakes.settling),
     }
   }
   function render(t, p, { width = canvas.width, height = canvas.height, stage } = {}) {
@@ -671,7 +696,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     p = waterState(p)
     if (p.debugView > 0) p = { ...p, blur: 0, aperture: 0 }
     if (!scene || scene.w !== w || scene.h !== h) resize(w, h)
-    const dt = (p.blur ?? 0) / (p.capeDory ? 120 : 96)
+    const dt = (p.blur ?? 0) / (p.capeDory || p.motorBoat ? 120 : 96)
     if (dt > 0) {
       prior ??= target(w, h, [map(w, h)])
       frame(t - dt, id, p, prior, 0, stage)
@@ -708,14 +733,14 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
   function dispose() {
     if (gpu.disposed) return
     job?.cancel()
-    vessel?.wakes.dispose()
+    vessel?.wakes?.dispose()
     if (ticket) gl.deleteSync(ticket)
     gl.useProgram(null)
     gpu.dispose()
   }
   async function prepare(p) {
     if (gpu.disposed) throw Error('Ocean disposed')
-    await Promise.all([prepareSea(p), p.capeDory && boatResources().wakes.prepare()])
+    await Promise.all([prepareSea(p), p.motorBoat ? boatResources(true) : p.capeDory && boatResources(false).wakes.prepare()])
   }
   return { gl, render, prepare, focusAt, dispose, ...(inspect && { readSection }), ...(geometry && { readSurface }) }
 }

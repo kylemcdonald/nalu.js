@@ -133,7 +133,7 @@ float fbm(vec2 p){
 }
 float az(vec3 v){return atan(v.x,v.z);}
 vec3 sun(){return vec3(sin(sunX)*cos(sunH),sin(sunH),cos(sunX)*cos(sunH));}
-uniform bool capeDory;
+uniform bool boatEnabled,motorBoat;
 uniform float drift;
 // The camera's response, from linear light to code values and back
 // (analysis/camera_curve.py). 0 is a power curve, 1 is HLG, 2 the Rec.709 look of the same camera: a tone
