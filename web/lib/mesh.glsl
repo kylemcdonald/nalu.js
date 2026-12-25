@@ -1,11 +1,12 @@
 uniform ivec2 grid;
 uniform float clearance; // the eye above the water right under it
 uniform float skim;      // 1 for a free camera close over the waves, which stand all around it
-out vec3 view;
-out vec2 world, swellPos;
-out float meshCell;
+// One pixel per corner of the mesh. sea.glsl draws its triangles from this and water.glsl
+// shades them, so a corner shared by six triangles is only worked out once.
+layout(location=0) out vec4 corner; // position from the eye, and the size of a mesh cell
+layout(location=1) out vec4 rest;   // where that point of the sea rests, for the wind waves and the swell
 void main(){
-  vec2 uv=vec2(gl_VertexID%(grid.x+1),gl_VertexID/(grid.x+1))/vec2(grid);
+  vec2 uv=floor(gl_FragCoord.xy)/vec2(grid);
   float x=(uv.x-.5)*540.*size.x/size.y*1.16;
   float top=min(315.,270.-level-focal*tan(pitch));
   float refine=.68*(1.-smoothstep(254.,315.,top));
@@ -22,8 +23,7 @@ void main(){
     if(top<315.)flat_.y+=skim*3.*smoothstep(.38,0.,uv.y);
   }
   vec2 pos=turn(spin)*flat_;
-  world=seaCoords(pos+boat);
-  swellPos=swellCoords(pos+boat);
+  rest=vec4(seaCoords(pos+boat),swellCoords(pos+boat));
   // Project the actual vertex spacing onto the mean sea plane. Each
   // displacement is band limited to the size of a mesh cell in metres.
   float dx=1.16*540.*size.x/(size.y*float(grid.x));
@@ -33,7 +33,6 @@ void main(){
   // The mesh keeps only what is broader than a few of its cells there; the shading has the rest.
   float coarser=loosen>0.?mix(.48,5.,smoothstep(.13,1.,cell)*smoothstep(24.,68.,length(pos))):.48;
   float lod=log2(max(coarser*cell,.00001)*float(N));
-  meshCell=lod;
   vec3 offset=heave(pos,length(pos),cell,lod);
   if(capeDory)offset.y+=wakeSurface(pos+boat+offset.xz,cell).x;
   // Keep a closed perimeter off screen even with the lens just above
@@ -42,6 +41,5 @@ void main(){
   offset*=1.-(1.-skim)*smoothstep(.84,1.,uv.y);
   if(top>=315.)offset*=smoothstep(0.,.055,uv.y);
   offset.y=min(offset.y,mix(.91*height,1e4,skim));
-  view=vec3(pos.x,-height,pos.y)+offset;
-  gl_Position=projectView(view);
+  corner=vec4(vec3(pos.x,-height,pos.y)+offset,lod);
 }

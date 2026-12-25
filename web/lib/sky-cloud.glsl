@@ -1,6 +1,6 @@
 // The cloud layers. Ice and the middle sheet are thin and met at one point;
 // the low clouds have depth and are marched through.
-uniform sampler2D weather,iceMap;
+uniform sampler2D weather,iceMap,dryMap;
 uniform highp sampler3D billows;
 uniform float clock;
 // --- ice, near 9 km ---
@@ -129,7 +129,7 @@ uniform float lowLife,lowWisp;
 // and can end the deck anywhere. It only ever removes, which keeps the distances safe.
 float dryness(vec2 at){
   vec2 q=at-lowShift-lowWind*clock;
-  float broad=textureLod(weather,q/(lowPatchSize*4.),0.).r,lumps=textureLod(weather,turn(1.2)*q/(lowCell*13.)+.3,0.).b;
+  float broad=textureLod(dryMap,q/(lowPatchSize*4.),0.).r,lumps=textureLod(dryMap,turn(1.2)*q/(lowCell*13.)+.3,0.).g;
   float dry=lowPatch*1.5*sat((1.-lowCover-broad)*2.4+.45)+.22*sat(1.25-lowCover)*(1.-lumps);
   if(edgeAt<900.){
     vec2 n=vec2(sin(edgeBearing),cos(edgeBearing));

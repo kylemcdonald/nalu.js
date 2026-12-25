@@ -35,6 +35,10 @@ void main(){
   frag=vec4(r,g,bubbles(p,4),bubbles(p,9))*2.5-.13; // spread to fill 0 to 1
 }
 #endif
+#ifdef DRY
+uniform sampler2D weather;
+void main(){frag=texelFetch(weather,ivec2(gl_FragCoord.xy),0).rbbb;}
+#endif
 #ifdef WEATHER
 // r: broad patches, g: convection cells, b: independent patches, a: small lumps.
 float fbm(vec2 p,int f,float seed,float fall){

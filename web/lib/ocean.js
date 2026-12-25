@@ -38,6 +38,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     'crest',
     'heave',
     'mesh',
+    'sea',
+    'light',
     'ground',
     'water',
     'air',
@@ -78,12 +80,13 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     const p = gpu.create('Program')
     for (const type of [gl.VERTEX_SHADER, gl.FRAGMENT_SHADER]) {
       const key = type === gl.VERTEX_SHADER ? vert : frag
+      const own = type === gl.VERTEX_SHADER ? (vert === 'sea' ? '#define SEA_VERTEX\n' : '') : vert === 'light' ? '#define FRAME_LIGHT\n' : ''
       const code =
-        '#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nconst int N=' +
+        '#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DArray;\nconst int N=' +
         N +
         ';\n' +
         flags.map((f) => '#define ' + f + '\n').join('') +
-        (key ? src.common + src[key] : full)
+        (key ? own + src.common + src[key] : full)
       const s = gpu.create('Shader', type)
       gl.shaderSource(s, code)
       gl.compileShader(s)
@@ -102,7 +105,13 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
   }
   const [evolve, fft, normal, air, lens, crest, bloomPass] =
     ['evolve', 'fft', 'normal', 'air', 'lens', 'crest', 'bloom'].map((n) => program(n))
-  const sea = program('water', 'mesh')
+  // Where the flat attribute of a triangle comes from. Metal and Direct3D take the first
+  // vertex; ask for that where we can, or the driver rewrites every strip.
+  const leading = gl.getExtension('WEBGL_provoking_vertex')
+  leading?.provokingVertexWEBGL(leading.FIRST_VERTEX_CONVENTION_WEBGL)
+  const corner = program('mesh')
+  const sea = program('sea', 'sea', ['LEADING ' + (leading ? 0 : 2)])
+  const water = program('water', 'light')
   const skyLink = await linkSky(gl, gpu)
   const range = program('range')
   const ground = program('ground')
@@ -144,7 +153,9 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     )
     if (!maps.length) gl.readBuffer(gl.NONE)
     let z
-    if (depth === 'texture') {
+    if (depth instanceof WebGLTexture) {
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0)
+    } else if (depth === 'texture') {
       z = map(w, h, gl.DEPTH_COMPONENT24, false, false, false)
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, z, 0)
     } else if (depth) {
@@ -169,6 +180,22 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
         else if (z) gpu.release(z)
       },
     }
+  }
+  // One array texture, every layer drawn at once.
+  function layers(w, h, n, format) {
+    const tex = gpu.create('Texture'), t = gl.TEXTURE_2D_ARRAY
+    gl.bindTexture(t, tex)
+    gl.texParameteri(t, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+    gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+    gl.texStorage3D(t, 1, format, w, h, n)
+    const fb = gpu.create('Framebuffer')
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+    const attached = Array.from({ length: n }, (_, i) => gl.COLOR_ATTACHMENT0 + i)
+    attached.forEach((a, i) => gl.framebufferTextureLayer(gl.FRAMEBUFFER, a, tex, 0, i))
+    gl.drawBuffers(attached)
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
+      throw Error('Unsupported framebuffer')
+    return { fb, w, h, tex, dispose() { gpu.release(tex); gpu.release(fb) } }
   }
   function mipmap(tex) {
     gl.bindTexture(gl.TEXTURE_2D, tex)
@@ -199,8 +226,13 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
         case gl.INT_VEC2:
           gl.uniform2iv(loc, v)
           break
-        case gl.SAMPLER_2D_SHADOW:
+        case gl.SAMPLER_2D_ARRAY:
+          gl.activeTexture(gl.TEXTURE0 + unit)
+          gl.bindTexture(gl.TEXTURE_2D_ARRAY, v)
+          gl.uniform1i(loc, unit++)
+          break
         case gl.SAMPLER_2D:
+        case gl.UNSIGNED_INT_SAMPLER_2D:
           gl.activeTexture(gl.TEXTURE0 + unit)
           gl.bindTexture(gl.TEXTURE_2D, v)
           gl.uniform1i(loc, unit++)
@@ -209,16 +241,12 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
           gl.uniform1i(loc, v)
       }
     }
-    if (mesh && mesh !== true) {
+    if (mesh?.strips) {
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, mesh.count, mesh.strips)
+    } else if (mesh) {
       gl.bindVertexArray(mesh.vao)
       gl.drawElements(mesh.mode ?? gl.TRIANGLES, mesh.count, mesh.type, mesh.offset)
       gl.bindVertexArray(null)
-    } else if (mesh) {
-      gl.enable(gl.DEPTH_TEST)
-      gl.clear(gl.DEPTH_BUFFER_BIT)
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements)
-      gl.drawElements(gl.TRIANGLE_STRIP, count, gl.UNSIGNED_INT, 0)
-      gl.disable(gl.DEPTH_TEST)
     } else gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
   const rand = randomSequence(754)
@@ -252,11 +280,10 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       dory: capeDory(gl, gpu),
     }
   }
-  let scene, temp, prior, grid, count, radius, bloomDown, bloomUp
-  const elements = gpu.create('Buffer')
+  let scene, temp, prior, grid, corners, triangles, radius, bloomDown, bloomUp
   let hdrBuffer
   function resize(w, h) {
-    for (const t of [scene, temp, prior, radius, hdrBuffer, ...(bloomDown ?? []), ...(bloomUp ?? [])]) t?.dispose()
+    for (const t of [scene, temp, prior, radius, corners, triangles, hdrBuffer, ...(bloomDown ?? []), ...(bloomUp ?? [])]) t?.dispose()
     hdrBuffer = null
     radius = null
     {
@@ -271,17 +298,9 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     const cols = Math.max(1, Math.min(600, Math.round(w * 0.43))),
       rows = Math.min(900, Math.round(h * 1.5))
     grid = [cols, rows]
-    const idx = new Uint32Array(rows * (2 * (cols + 1) + 1))
-    count = 0
-    for (let j = 0; j < rows; j++) {
-      for (let i = 0; i <= cols; i++) {
-        idx[count++] = j * (cols + 1) + i
-        idx[count++] = (j + 1) * (cols + 1) + i
-      }
-      idx[count++] = 0xffffffff
-    }
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements)
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW)
+    corners = layers(cols + 1, rows + 1, 2, gl.RGBA32F)
+    // Shares its depth with the scene, where the boat is drawn against it.
+    triangles = target(w, h, [map(w, h, gl.R32UI, false, false, false)], scene.depth)
   }
   // The water under a free camera, read back a frame or two late so that nothing waits for it.
   const sounding = target(1, 1, [map(1, 1, gl.RGBA32F, false, false, false)])
@@ -556,7 +575,14 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       gl.clear(gl.COLOR_BUFFER_BIT)
     } else draw(air, view)
     stage?.('Water surface')
-    draw(sea, view, {}, true)
+    draw(corner, corners)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, triangles.fb)
+    gl.clearBufferuiv(gl.COLOR, 0, [0, 0, 0, 0])
+    gl.clear(gl.DEPTH_BUFFER_BIT)
+    gl.enable(gl.DEPTH_TEST)
+    draw(sea, triangles, { corners: corners.tex }, { strips: grid[1], count: 2 * (grid[0] + 1) })
+    gl.disable(gl.DEPTH_TEST)
+    draw(water, view, { triangles: triangles.tex, corners: corners.tex })
     if (inspect && !p.throughLens) {
       // Display the water shader's own RGB, before the photographic lens pass.
       draw(copyWater, null, { source: scene.tex })
@@ -589,7 +615,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     }
     params.radiusMap = radius?.tex ?? scene.depth
     // At zero softness and aperture there is nothing to convolve.
-    const sharp = !params.useFocus && p.lensBlur === 0 && (params.bloom > 0 || p.glow === 0)
+    const sharp = !params.useFocus && p.lensBlur === 0
     if (!debug && !sharp) {
       temp ??= target(scene.w, scene.h, [map(scene.w, scene.h)])
       draw(lens, temp, { source: scene.tex, prior: scene.tex, horizontal: 1, blur: 0 })

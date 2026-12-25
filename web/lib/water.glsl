@@ -1,8 +1,49 @@
 const float SPOT=60.;
 uniform float resolutionScale,grazingSlope,lensBlur;
-in vec3 view;
-in vec2 world, swellPos;
-in float meshCell;
+// What a pixel shows of the sea's mesh, from the triangle that sea.glsl found there.
+uniform highp usampler2D triangles;
+uniform sampler2DArray corners; // the two outputs of mesh.glsl
+uniform ivec2 grid;
+vec3 view,facet;             // from the eye, and the normal of the triangle
+vec2 world,swellPos;
+float meshCell;
+vec4 restX,restY;            // change of world and swellPos to the next pixel across and up
+bool locate(){
+  // A pixel beside the water continues its neighbour's triangle, so that derivatives in
+  // the 2x2 block hold up to the edge. main() discards it at the end.
+  ivec2 p=ivec2(gl_FragCoord.xy),mate=p^1;
+  uint n=texelFetch(triangles,p,0).r;
+  bool wet=n>0u;
+  if(!wet){
+    n=texelFetch(triangles,ivec2(mate.x,p.y),0).r;
+    if(n==0u)n=texelFetch(triangles,ivec2(p.x,mate.y),0).r;
+    if(n==0u)n=texelFetch(triangles,mate,0).r;
+    if(n==0u)discard;
+  }
+  int k=int(n)-1,row=k/(2*grid.x);
+  k-=row*2*grid.x;
+  ivec2 a=ivec2(k>>1,row+(k&1)),b=ivec2((k+1)>>1,row+((k+1)&1)),c=ivec2((k>>1)+1,a.y);
+  vec4 A=texelFetch(corners,ivec3(a,0),0),B=texelFetch(corners,ivec3(b,0),0),C=texelFetch(corners,ivec3(c,0),0);
+  vec4 ra=texelFetch(corners,ivec3(a,1),0),rb=texelFetch(corners,ivec3(b,1),0)-ra,rc=texelFetch(corners,ivec3(c,1),0)-ra;
+  // Homogeneous edge functions with the pixel at the origin, where they lose no digits.
+  vec4 pa=projectView(A.xyz),pb=projectView(B.xyz),pc=projectView(C.xyz);
+  vec2 at=2.*gl_FragCoord.xy/size-1.,step_=2./size;
+  mat3x2 q=mat3x2(pa.xy-at*pa.w,pb.xy-at*pb.w,pc.xy-at*pc.w);
+  mat3x2 qx=mat3x2(q[0]-vec2(step_.x*pa.w,0.),q[1]-vec2(step_.x*pb.w,0.),q[2]-vec2(step_.x*pc.w,0.));
+  mat3x2 qy=mat3x2(q[0]-vec2(0.,step_.y*pa.w),q[1]-vec2(0.,step_.y*pb.w),q[2]-vec2(0.,step_.y*pc.w));
+#define CROSS(u,v) ((u).x*(v).y-(u).y*(v).x)
+#define SHARE(m) (vec2(CROSS(m[2],m[0]),CROSS(m[0],m[1]))/(CROSS(m[1],m[2])+CROSS(m[2],m[0])+CROSS(m[0],m[1])))
+  vec2 s=SHARE(q),sx=SHARE(qx)-s,sy=SHARE(qy)-s;
+  vec3 ab=B.xyz-A.xyz,ac=C.xyz-A.xyz;
+  view=A.xyz+s.x*ab+s.y*ac;
+  meshCell=A.w+s.x*(B.w-A.w)+s.y*(C.w-A.w);
+  vec4 r=ra+s.x*rb+s.y*rc;
+  world=r.xy;swellPos=r.zw;
+  restX=sx.x*rb+sx.y*rc;
+  restY=sy.x*rb+sy.y*rc;
+  facet=cross(ab,ac);
+  return wet;
+}
 uniform float peak,wavelength,skim;
 uniform float glint, softness, baseRoughness2;
 uniform float strainGain,waveStrain;
@@ -86,7 +127,7 @@ vec3 visibleFacet(vec3 v,vec3 n,float missing){
   float s=sqrt(max(missing,1.e-8));
   vec2 ahead=normalize(v.xz+vec2(0.,1.e-6));
   // cosine to the mean surface: the mesh's own normal at this pixel
-  vec3 g=normalize(cross(dFdx(view),dFdy(view)));
+  vec3 g=normalize(facet);
   if(g.y<0.)g=-g;
   // Far off, single triangles are smaller than a pixel: take the sea as level there.
   if(loosen>0.)g=normalize(mix(g,vec3(0.,1.,0.),smoothstep(40.,100.,length(view))));
@@ -212,12 +253,12 @@ vec3 heightMap(float h,float span){
   float u=.5+.5*h/length(vec2(h,span));
   return mix(mix(vec3(.025,.103,.202),vec3(.081,.56,.6),sat(2.*u)),vec3(1.,.936,.68),sat(2.*u-1.));
 }
-void main(){
+void shade(){
   vec3 v=normalize(view);
   float depth=max(-v.y,.00001);
   float range=length(view);
   float y=-above(film(gl_FragCoord.xy/size));
-  vec2 gx=dFdx(world),gy=dFdy(world);
+  vec2 gx=restX.xy,gy=restY.xy;
   vec2 major=dot(gx,gx)>dot(gy,gy)?gx:gy;
   // At silhouettes adjacent fragments can straddle a fold. Bound their
   // derivatives by the footprint of a flat sea along the same ray.
@@ -253,7 +294,7 @@ void main(){
   float footprint=max(scale*.75,span*.22);
   mat2 rot=turn(.49), longRot=turn(.274+swellAngle);
   vec2 stepUV=normalize(major+1.e-8)*span;
-  vec2 sxz=dFdx(swellPos),syz=dFdy(swellPos);
+  vec2 sxz=restX.zw,syz=restY.zw;
   vec2 alongSwell=normalize((dot(sxz,sxz)>dot(syz,syz)?sxz:syz)+1.e-8)*span;
   if(aerial>0.){
     // Transport one continuous pixel footprint through all five bands.
@@ -481,4 +522,9 @@ void main(){
 #ifdef WATER_GUIDE
   inspectWater(frag,view.y+height,length(slope),nv,windSea.w,footprint,mirrored);
 #endif
+}
+void main(){
+  bool wet=locate();
+  shade();
+  if(!wet)discard;
 }

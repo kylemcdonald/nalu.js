@@ -73,6 +73,7 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
     ambient: ['AMBIENT', common + src.air],
     volume: ['VOLUME', `const float SIZE=${volume}.;\n` + common + src.noise],
     weather: ['WEATHER', common + src.noise],
+    dry: ['DRY', common + src.noise],
     flow: ['FLOW', common + src.ice],
     seed: ['SEED', common + src.ice],
     grow: ['GROW', common + src.ice],
@@ -265,6 +266,7 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
     ambient: texture(2, 1),
   }
   const weather = texture(1024, 1024, { mip: true, wrap: gl.REPEAT })
+  const dryMap = texture(1024, 1024, { wrap: gl.REPEAT, format: gl.RG16F })
   const billows = texture(volume, volume, { depth: volume, format: gl.RGBA8, mip: true, wrap: gl.REPEAT })
   // One tile of low clouds: the model, the distance to it, and light through it.
   const tile = { depth: 32, wrap: gl.REPEAT, wrapR: gl.CLAMP_TO_EDGE }
@@ -299,6 +301,7 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
     multiA: tables.multi[0],
     multiB: tables.multi[1],
     weather,
+    dryMap,
     billows,
     iceMap,
     shadowMap,
@@ -315,6 +318,7 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
   for (let k = 0; k < volume; k++) draw('volume', [billows], { slice: k }, { layer: k })
   mipmap(billows)
   draw('weather', [weather])
+  draw('dry', [dryMap])
   mipmap(weather)
   draw('seed', [seedMap])
   mipmap(seedMap)

@@ -220,8 +220,15 @@ vec3 skyLight(float a,float e,float blur){
   return simCamera(textureLod(simDome,uv,max(0.,blur-2.3)).rgb);
 }
 vec3 sky(float a,float e,float blur){return encode(skyLight(a,e,blur));}
+#ifdef FRAME_LIGHT
+// The same for the whole picture: water.glsl's three vertices read them for every pixel.
+flat in vec3 frameSun,frameSea;
+vec3 simSun(){return frameSun;}
+vec3 seaLight(){return frameSea;}
+#else
 vec3 simSun(){return simCamera(texelFetch(simLight,ivec2(0),0).rgb);}
 vec3 seaLight(){return texelFetch(simLight,ivec2(1,0),0).rgb;}
+#endif
 // What the sun adds to a white surface facing it, as displayed light.
 vec3 sunShown(){return 1.6*pow(encode(simSun()/PI),vec3(2.2));}
 // Non-repeating sea coordinates. Vary phase slowly over long distances

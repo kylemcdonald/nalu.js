@@ -107,14 +107,8 @@ void main(){
   }
   vec3 linearLight=color.rgb;
   if(response>.5)color.rgb=encode(linearLight);
-  float light=color.a*.14;
-  if(bloom==0.&&glow>0.&&dusk<.99)for(int i=1;i<=5;i++){
-    vec2 d=axis*float(i)*vec2(size.y/size.x,1.)*.0024;
-    light+=.12*bell(float(i)*.26)*(texture(source,uv-d).a+texture(source,uv+d).a);
-  }
-  if(horizontal){frag=vec4(color.rgb,light);return;}
-  color.rgb=min(color.rgb,vec3(1.));
-  vec3 col=color.rgb+vec3(1.,.91,.85)*(bloom>0.?0.:glow)*light*1.26;
+  if(horizontal){frag=vec4(color.rgb,0.);return;}
+  vec3 col=min(color.rgb,vec3(1.));
   float corner=vignette*dot(p/vec2(530.,475.),p/vec2(530.,475.));
   col*=exposure*max(.42,1.-falloff*corner);
   if(displayHlg>0.)col=mix(col,shown(col),displayHlg);
