@@ -4,3 +4,4 @@ node_modules/
 *.tgz
 data
 *.mp4
+references/

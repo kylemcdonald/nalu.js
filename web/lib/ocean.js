@@ -2,6 +2,7 @@ import { hullWaves, wakeSize } from './wake.js'
 import { presets, yachtAt, trail } from './scenes.js'
 import { bowHistory, quadrature } from './bow.js'
 import { capeDory } from './dory.js'
+import { uploadBoat } from './boat-mesh.js'
 import { resources } from './resources.js'
 import { linkSky, underSky } from './sky-link.js'
 import { N, bandTiles, microTile, trainTile, randomSequence, spectrum } from './spectrum.js'
@@ -287,7 +288,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       shadeMap: target(1024, 1024, [], 'texture'),
       mirror: target(896, 512, [map(896, 512, gl.RGBA8, true)], true),
       sailing: program('paint', 'sailing'),
-      dory: capeDory(gl, gpu),
+      dory: uploadBoat(gl, gpu, capeDory()),
     }
   }
   let scene, temp, prior, grid, corners, triangles, radius, bloomDown, bloomUp
