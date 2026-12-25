@@ -5,7 +5,7 @@ import {
   createScene, createOcean, sceneNames, setWeather, skyNames, places, setSky, speedboatAt, setMotorSpeed,
   sunAt, hourOf, starFrame, angularFrequency, bandTiles, spectrum, N,
 } from 'nalu.js'
-import { yamaha23 } from '../web/lib/yamaha.js'
+import { yamaha23, skiffSections } from '../web/lib/yamaha.js'
 import { yachtAt } from '../web/lib/scenes.js'
 import { resources } from '../web/lib/resources.js'
 import { chapters } from '../web/guide-text.js'
@@ -111,6 +111,20 @@ test('the Yamaha has a 23 ft hull and a separate outboard behind the transom', (
   }
   assert.ok(Math.abs(Math.max(...band) - Math.min(...band) - 23 * 0.3048) < 1e-6)
   assert.ok(Math.min(...motor) < -0.25 && Math.max(...motor) > 0.8)
+})
+
+test('the water cut uses the same chine and rail stations as the Yamaha', () => {
+  const { verts } = yamaha23()
+  const sections = skiffSections()
+  const skin = new Set()
+  for (let i = 0; i < verts.length; i += 10)
+    skin.add(verts.slice(i, i + 3).map(v => v.toFixed(4)).join())
+  for (let i = 0; i < sections.length; i += 4) {
+    const [z, width, chine, rim] = sections.subarray(i, i + 4)
+    if (i) assert.ok(z > sections[i - 4])
+    for (const [x, y] of [[0.858 * width, chine], [width, rim - 0.038]])
+      assert.ok(skin.has([x, y, z].map(v => v.toFixed(4)).join()))
+  }
 })
 
 test('the motor course crosses itself and reports the velocity along its tangent', () => {

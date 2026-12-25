@@ -2,10 +2,10 @@ import { boatMesh } from './boat-mesh.js'
 
 // Yamaha 23 ft open skiff. The stem is at +z and y=0 is the loaded waterline.
 // Length is specified, the other dimensions are estimates from the photos.
-const end = 23 * 0.3048 / 2
-const white = [0.96, 0.958, 0.924, 5], orange = [1, 0.57, 0.049, 5],
+const end = 23 * 0.3048 / 2, stations = 80
+const white = [0.987, 0.984, 0.951, 15], orange = [1, 0.57, 0.049, 5],
   liner = [0.625, 0.672, 0.734, 13], rubber = [0.061, 0.057, 0.062, 4],
-  alloy = [0.78, 0.79, 0.8, 7], ply = [0.72, 0.556, 0.353, 1],
+  alloy = [0.78, 0.79, 0.8, 7], pin = [0.52, 0.54, 0.56, 14], ply = [0.72, 0.556, 0.353, 1],
   graphite = [0.305, 0.337, 0.381, 5], black = [0.087, 0.098, 0.123, 5]
 const { sin, cos, PI, max, sqrt } = Math
 const mix = (a, b, t) => a + (b - a) * t
@@ -63,21 +63,33 @@ export function yamahaBadges() {
   return sheet
 }
 
+// A long nearly parallel run aft, a hard chine and finer V forward.
+// Sample the rounded ends more densely with a cosine spacing.
+function section(z) {
+  const t = z / end, bow = max(0, t), aft = max(0, -t)
+  const w = (0.894 - 0.065 * aft ** 2 - 0.45 * bow ** 2 - 0.22 * bow ** 5) *
+    sqrt(max(0, 1 - bow ** 33)) - 0.099 * aft ** 55
+  const rim = 0.484 + 0.056 * t + 0.115 * t * t + 0.15 * bow ** 3
+  const chine = -0.067 + 0.046 * t * t + 0.51 * bow ** 4
+  const keel = -0.225 + 0.036 * t * t + 0.666 * bow ** 7
+  return { w, rim, chine, keel, floor: chine + 0.046 }
+}
+const along = u => -end * cos(u * PI)
+
+// The sea cuts through the thickness of the moulding. Use the very same
+// sections and longitudinal tessellation for the cut and the visible skin.
+export function skiffSections() {
+  const shape = new Float32Array(4 * (stations + 1))
+  for (let i = 0; i <= stations; i++) {
+    const z = along(i / stations), { w, chine, rim } = section(z)
+    shape.set([z, w, chine, rim], 4 * i)
+  }
+  return shape
+}
+
 export function yamaha23() {
   const mesh = boatMesh()
   const { surface, box, globe, tube, lerp } = mesh
-  // A long nearly parallel run aft, a hard chine and finer V forward.
-  // Sample the rounded ends more densely with a cosine spacing.
-  function section(z) {
-    const t = z / end, bow = max(0, t), aft = max(0, -t)
-    const w = (0.894 - 0.065 * aft ** 2 - 0.45 * bow ** 2 - 0.22 * bow ** 5) *
-      sqrt(max(0, 1 - bow ** 33)) - 0.099 * aft ** 55
-    const rim = 0.484 + 0.056 * t + 0.115 * t * t + 0.15 * bow ** 3
-    const chine = -0.067 + 0.046 * t * t + 0.51 * bow ** 4
-    const keel = -0.225 + 0.036 * t * t + 0.666 * bow ** 7
-    return { w, rim, chine, keel, floor: chine + 0.046 }
-  }
-  const along = u => -end * cos(u * PI)
   for (const s of [-1, 1]) {
     // From keel to rubbing strip, over the lip, and back down the inner skin.
     // Separate patches preserve the sharp highlights on the moulded edges.
@@ -103,7 +115,7 @@ export function yamaha23() {
       return [s * x, y, z]
     }
     for (let i = 1; i < panels.length; i++) {
-      surface(80, 1, (u, v) => {
+      surface(stations, 1, (u, v) => {
         const z = along(u), a = section(z)
         return lerp(point(i - 1, a, z), point(i, a, z), v)
       }, panels[i][1])
@@ -120,7 +132,7 @@ export function yamaha23() {
     for (let i = 0; i < 22; i++) {
       const z = -3.35 + i * 0.316
       const { w, rim } = section(z)
-      globe([s * w * 1.019, rim - 0.011, z], [0.005, 0.007, 0.007], alloy)
+      globe([s * w * 1.019, rim - 0.011, z], [0.005, 0.007, 0.007], pin)
     }
     // Identification plate aft, little black inverted triangle amidships.
     surface(12, 1, (u, v) => {
@@ -141,7 +153,7 @@ export function yamaha23() {
   box([0, 0.482, -end + 0.123], [0.58, 0.2, 0.043], ply)
   for (const x of [-0.259, 0.259]) {
     for (const y of [0.167, 0.431, 0.521])
-      globe([x, y, -end - 0.034], [0.014, 0.014, 0.006], alloy)
+      globe([x, y, -end - 0.034], [0.014, 0.014, 0.006], pin)
   }
   // Five transverse frames with limber holes and three raised floor stiffeners.
   for (const z of [-2.33, -1.31, -0.29, 0.73, 1.75]) {
@@ -157,7 +169,7 @@ export function yamaha23() {
         return p
       }, liner)
       for (const x of [-0.205, 0.205])
-        globe([x, floor + 0.043, z + s * 0.056], [0.02, 0.02, 0.005], black)
+        globe([x, floor + 0.043, z + s * 0.056], [0.02, 0.02, 0.005], rubber)
     }
     surface(24, 6, (u, v) => {
       const p = rib(u, 1)

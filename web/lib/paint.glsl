@@ -57,7 +57,7 @@ void main(){
     albedo*=1.-.17*cove+.037*stain;
     rough=.48;
     bumpH+=.0006*grain;
-  }else if(finish==0||finish==5){
+  }else if(finish==0||finish==5||finish==15){
     // A clear coat over aged GRP. The wet band follows the actual sea.
     rough=mix(.272+.034*stain,.125,wet);
     albedo*=1.-.081*wet+.024*stain;
@@ -91,6 +91,14 @@ void main(){
     bumpH+=.0009*grain;
   }
   n=bump(n,bumpH);
+  if(finish==14){
+    // A rail fixing is often smaller than a pixel. Light it diffusely,
+    // without a mirror lobe or a subpixel flash from a polished dome.
+    vec3 light=skyIrradiance()+directLight()*.32*max(0.,dot(n,sun()));
+    vec3 paint=albedo*sqrt(light);
+    frag=vec4(mirrorBoat>.5?paint:fromPaint(paint),mirrorBoat);
+    return;
+  }
   vec3 l=sun(),h=normalize(l+v),r=reflect(-v,n);
   float nv=max(.001,dot(n,v)),nl=dot(n,l),nh=max(0.,dot(n,h)),lh=max(0.,dot(l,h));
   float lit=sailLight(pWorld+n*.009,nl);
@@ -114,6 +122,12 @@ void main(){
   // Thin sailcloth transmits diffuse skylight from the other side too.
   if(sail>0.)bounce+=transmission*skyIrradiance()*mix(1.08,.44,.5+.5*n.y);
   bounce+=vec3(.048,.077,.105)*smoothstep(-.04,.55,sunH)*low;
+  if(finish==15){
+    // The outside of the skiff sees open water down to the chine.
+    // Reserve the dark cockpit occlusion for the liner and frames.
+    ao=1.-.13*wet;
+    bounce+=skyIrradiance()*vec3(.16,.14,.105);
+  }
   float thin=transmission*max(-nl,0.);
   vec3 color=(diffuse*bounce+reflectance)*ao;
   color+=directLight()*lit*(diffuse*(direct+thin)+gloss);

@@ -1,4 +1,5 @@
 uniform ivec2 grid;
+uniform float debugView;
 uniform float clearance; // the eye above the water right under it
 uniform float skim;      // 1 for a free camera close over the waves, which stand all around it
 // One pixel per corner of the mesh. sea.glsl draws its triangles from this and water.glsl
@@ -41,5 +42,15 @@ void main(){
   offset*=1.-(1.-skim)*smoothstep(.84,1.,uv.y);
   if(top>=315.)offset*=smoothstep(0.,.055,uv.y);
   offset.y=min(offset.y,mix(.91*height,1e4,skim));
-  corner=vec4(vec3(pos.x,-height,pos.y)+offset,lod);
+  vec3 v=vec3(pos.x,-height,pos.y)+offset;
+  if(motorBoat&&debugView==0.&&length(v.xz+boat-yacht.xy)<4.5){
+    // Deflect overtopping peaks just outside the gunwale. The dry hull
+    // cut in sea.glsl can then meet the side below the rubbing strip.
+    vec3 local=skiffLocal(v);
+    vec3 shape=skiffAt(local.z);
+    float end=texelFetch(skiffShape,ivec2(0),0).x;
+    float gap=max(abs(local.x)-shape.x,abs(local.z)+end);
+    v.y-=max(0.,local.y-shape.z+.075)*(1.-smoothstep(.06,.47,gap));
+  }
+  corner=vec4(v,lod);
 }

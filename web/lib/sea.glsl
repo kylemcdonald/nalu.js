@@ -14,13 +14,7 @@ void main(){
   vec3 v=texelFetch(corners,ivec3(at,0),0).xyz;
   gl_Position=projectView(v);
 #ifdef OPEN_HULL
-  // Invert the rigid transform in sailing.glsl. Interpolating in this
-  // frame also cuts triangles whose vertices are all outside the skiff.
-  vec3 motion=texelFetch(hullPose,ivec2(0,0),0).xyz;
-  local=v+vec3(boat.x-yacht.x,height-motion.x,boat.y-yacht.y);
-  local.xz=turn(-yacht.z)*local.xz;
-  local.yz=turn(-motion.y)*local.yz;
-  local.xy=turn(-motion.z)*local.xy;
+  local=skiffLocal(v);
 #endif
   // LEADING is the place of the flat vertex in each triangle: 0 the first, 2 the last.
   number=uint(gl_InstanceID*2*grid.x+gl_VertexID-LEADING+1);
@@ -30,14 +24,14 @@ flat in uint number;
 out uvec4 frag;
 #ifdef OPEN_HULL
 in vec3 local;
-// Keep the cut inside the outer skin of the chine (yamaha.js). Only
-// water above the floor can reach the open interior.
+// Cut through the thickness of the flared side. A constant breadth
+// leaves a sliver of sea inside the liner when the boat rolls.
 bool inSkiff(){
-  if(abs(local.x)>.9||abs(local.z)>3.49||local.y<-.045)return false;
-  float t=local.z/3.5052,f=max(0.,t),a=max(0.,-t);
-  float w=(.894-.065*a*a-.45*f*f-.22*pow(f,5.))*sqrt(1.-pow(f,33.))-.099*pow(a,55.);
-  float floorY=-.021+.046*t*t+.51*pow(f,4.);
-  return local.y>floorY-.005&&abs(local.x)<w*.851;
+  if(abs(local.x)>.91||local.y<-.06||abs(local.z)>=-texelFetch(skiffShape,ivec2(0),0).x)return false;
+  vec3 shape=skiffAt(local.z);
+  float h=local.y-shape.y;
+  float width=shape.x*(.83+.102*smoothstep(.02,.34,h));
+  return h>.02&&abs(local.x)<width;
 }
 #endif
 void main(){

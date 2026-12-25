@@ -1,6 +1,6 @@
 import { hullWaves, wakeSize } from './wake.js'
 import { planingWaves, motorWakeSize } from './planing.js'
-import { yamaha23, yamahaBadges } from './yamaha.js'
+import { yamaha23, yamahaBadges, skiffSections } from './yamaha.js'
 import { presets, yachtAt, trail, speedboatAt } from './scenes.js'
 import { bowHistory, quadrature } from './bow.js'
 import { capeDory } from './dory.js'
@@ -42,6 +42,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     'heave',
     'mesh',
     'sea',
+    'skiff',
     'light',
     'ground',
     'water',
@@ -86,7 +87,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
   src.common += '\n' + src.wake
   src.packets = src.emission + src.packets
   src.spray = src.emission + src.spray
-  src.mesh = src.heave + src.mesh
+  src.sea = src.skiff + src.sea
+  src.mesh = src.skiff + src.heave + src.mesh
   src.ground = src.heave + src.ground
   function program(frag, vert = '', flags = []) {
     const p = gpu.create('Program')
@@ -305,6 +307,9 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
         vessel.openSea = program('sea', 'sea', [provoking, 'OPEN_HULL'])
         vessel.yamaha = uploadBoat(gl, gpu, yamaha23())
         vessel.planing = planingWaves(gl, map, target, program, draw, mipmap)
+        const sections = skiffSections()
+        vessel.skiffShape = map(sections.length / 4, 1, gl.RGBA32F, false, false, false)
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sections.length / 4, 1, gl.RGBA, gl.FLOAT, sections)
         const badges = yamahaBadges()
         vessel.decals = map(badges.width, badges.height, gl.RGBA8, true)
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, badges)
@@ -457,6 +462,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       hullMirror: noiseMap,
       yachtDepth: noiseMap,
       bowState: noiseMap,
+      hullPose: noiseMap,
+      skiffShape: noiseMap,
       wakeMap: noiseMap,
       wakeSize: p.motorBoat ? motorWakeSize : wakeSize,
       trail, yacht, boatEnabled, course,
@@ -577,7 +584,10 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     if (params.boatEnabled) {
       const { computeWake, mirror } = boatResources(p.motorBoat)
       hull = p.motorBoat ? vessel.yamaha : vessel.dory
-      if (p.motorBoat) params.decals = vessel.decals
+      if (p.motorBoat) {
+        params.decals = vessel.decals
+        params.skiffShape = vessel.skiffShape
+      }
       params.hullMirror = mirror.tex
       stage?.('Hull motion')
       Object.assign(params, computeWake(t, primary, params.course))
