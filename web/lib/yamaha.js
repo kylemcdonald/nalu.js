@@ -3,10 +3,11 @@ import { boatMesh } from './boat-mesh.js'
 // Yamaha 23 ft open skiff. The stem is at +z and y=0 is the loaded waterline.
 // Length is specified, the other dimensions are estimates from the photos.
 const end = 23 * 0.3048 / 2, stations = 80
-const white = [0.987, 0.984, 0.951, 15], orange = [1, 0.57, 0.049, 5],
+const white = [0.987, 0.984, 0.951, 15], orange = [1, 0.57, 0.049, 15],
   liner = [0.625, 0.672, 0.734, 13], rubber = [0.061, 0.057, 0.062, 4],
   alloy = [0.78, 0.79, 0.8, 7], pin = [0.52, 0.54, 0.56, 14], ply = [0.72, 0.556, 0.353, 1],
-  graphite = [0.305, 0.337, 0.381, 5], black = [0.087, 0.098, 0.123, 5]
+  graphite = [0.305, 0.337, 0.381, 5], black = [0.087, 0.098, 0.123, 5],
+  drain = [0.087, 0.098, 0.123, 14]
 const { sin, cos, PI, max, sqrt } = Math
 const mix = (a, b, t) => a + (b - a) * t
 const badge = (row) => (u, v) => [u, (row + v) / 4, 0, 12]
@@ -85,6 +86,21 @@ export function skiffSections() {
     shape.set([z, w, chine, rim], 4 * i)
   }
   return shape
+}
+
+// Slice the bottom and the rising sides at the loaded waterline and
+// below it for the same displacement calculation as the Cape Dory.
+export function skiffSlices() {
+  const draft = -section(0).keel
+  const sides = Array.from({ length: 6 }, (_, j) => Array.from({ length: 97 }, (_, i) => {
+    const { w, chine, keel, rim } = section(end * (i / 48 - 1))
+    const y = -j * draft / 6
+    const x = y <= keel ? 0 : y < chine
+      ? 0.82 * w * (y - keel) / (chine - keel)
+      : w * (0.85 + 0.133 * max(0, y - chine - 0.02) / (rim - chine - 0.222))
+    return [-x, x]
+  }))
+  return { from: -end, to: end, draft, sides }
 }
 
 export function yamaha23() {
@@ -169,7 +185,7 @@ export function yamaha23() {
         return p
       }, liner)
       for (const x of [-0.205, 0.205])
-        globe([x, floor + 0.043, z + s * 0.056], [0.02, 0.02, 0.005], rubber)
+        globe([x, floor + 0.043, z + s * 0.056], [0.02, 0.02, 0.005], drain)
     }
     surface(24, 6, (u, v) => {
       const p = rib(u, 1)

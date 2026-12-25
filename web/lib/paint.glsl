@@ -126,7 +126,9 @@ void main(){
     // The outside of the skiff sees open water down to the chine.
     // Reserve the dark cockpit occlusion for the liner and frames.
     ao=1.-.13*wet;
-    bounce+=skyIrradiance()*vec3(.16,.14,.105);
+    // Indirect sun from the surrounding white water fills the shaded side.
+    float fill=.26*max(0.,l.y)*(.97-.23*n.y)*(1.-smoothstep(0.,.65,direct*lit));
+    bounce+=skyIrradiance()*vec3(.16,.14,.105)+fill*directLight();
   }
   float thin=transmission*max(-nl,0.);
   vec3 color=(diffuse*bounce+reflectance)*ao;

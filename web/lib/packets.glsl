@@ -1,54 +1,83 @@
-// Reconstruct short sections of the two diverging wave trains and the wash.
-// Each packet starts in the boat's frame at emission, then travels in the
-// water's frame. This lets a new turn run right across an older wave.
+// Integrate moving sources in the water's frame. Every time sample on
+// either course excites both divergent and transverse gravity waves.
 out vec2 offset;
-flat out vec4 energy; // height, foam, age and spreading width
+flat out vec4 energy; // height, air, age, half width
+flat out vec2 phase;  // transverse wavenumber and group travel
 flat out int source;
 void main(){
-  int strip=gl_InstanceID/5, lane=gl_InstanceID%5;
-  source=lane/2; // bow, stern, screw
+  int strip=gl_InstanceID/9,lane=gl_InstanceID%9;
+  source=lane/2; // bow, stern, transverse pair, flank foam, centre wash
   float side=lane%2==0?-1.:1.;
-  float time=(float(strip)+.5)/3.; // units of a hull sample
-  float age=time/12.;
+  float age=(float(strip)+.5)/36.;
   Emission e=emitted(age,side);
-  float speed=e.speed,yawRate=e.motion.w;
-  vec2 hit=e.hit;
-  float drive=smoothstep(.25,5.8,speed);
-  float planing=smoothstep(2.,9.,speed);
-  vec2 origin,normal;
-  float h,air,width;
-  float spread=.51+.084*age; // along a crest
+  float speed=e.speed,beam=waterline.x;
+  float u2=sq(speed),drive=u2/(u2+.82*9.81*beam);
+  float impact=.72+.41*e.hit.x+1.12*e.hit.y;
+  // At small Froude number the envelope spreads with the Kelvin wedge.
+  // At speed the finite beam limits the short waves the hull can make.
+  float c0=sqrt(9.81*.56*beam);
+  float wedge=.34*speed;
+  float driftSpeed=wakeWidth*wedge*inversesqrt(sqrt(1.+sq(sq(wedge/c0))));
+  vec2 origin,normal=vec2(1.,0.);
+  float h,air,width,spread=.51+.084*age;
+  phase=vec2(0.);
   if(source<2){
     bool bow=source==0;
-    // The forward end of the wetted chine retreats as the bow rises.
-    origin=bow?vec2(side*.66,chineStart(e)):vec2(side*.72,-3.26);
-    // A front moving at c crosses the track at the speed of its source.
-    // Include the sideways velocity of each end as the boat comes about.
-    float c=(bow?2.06:1.62)*wakeWidth;
-    float forward=clamp((c-side*yawRate*origin.y)/max(speed,.5),-.72,.86);
+    float z=bow?chineStart(e):pressure.y;
+    float x=bow?mix(pressure.z,.86*beam,drive):pressure.w;
+    float c=driftSpeed*(bow?1.:.79);
+    // Include the sideways velocity of each end as the boat turns.
+    float forward=clamp((c-side*e.motion.w*z)/max(speed,.25),-.75,.82);
     normal=vec2(side*sqrt(1.-forward*forward),forward);
-    origin+=normal*c*age;
-    float load=bow?.68+.4*hit.x+1.06*hit.y:1.+.18*side*yawRate;
-    width=(bow?.285:.33)+.086*age;
-    h=load*(bow?.168:.197)*exp(-.145*age)*smoothstep(0.,.17,age);
-    // White water peels off the chines. Older swells mostly show in relief.
-    air=load*(bow?1.68:1.14)*exp(-age*(bow?.73:.59));
+    origin=vec2(side*x,z)+normal*c*age;
+    float load=bow?impact:1.+.18*side*e.motion.w;
+    width=mix(.175,bow?.29:.34,drive)+(.037+.052*drive)*age;
+    float velocity=bow?dot(e.velocity.zw,vec2(.58,.42)):dot(e.velocity.xy,vec2(.78,.22));
+    float lift=drive*load*(bow?.178:.204)*smoothstep(0.,.17,age);
+    h=lift*exp(-.145*age)-.071*velocity*exp(-1.6*age);
+    air=drive*load*(bow?1.52:.96)*exp(-age*(bow?.73:.59));
+  }else if(source==2){
+    // Deep water: k=g/U², group velocity U/2. The two signed ends
+    // interfere according to the waterline length and speed at emission.
+    float k=9.81/max(.04,u2),travel=.5*speed*age;
+    origin=vec2(0.,(lane==4?chineStart(e):pressure.y)+travel);
+    phase=vec2(k,travel);
+    width=(.67*beam+.34*travel)*wakeWidth;
+    spread=.65+.08*age;
+    float depth=waterline.z;
+    float response=beam*depth*k*exp(-.42*k*depth-sq(.14*k));
+    h=-side*.32*drive*response*exp(-.22*age)*beam/width;
+    air=0.;
+  }else if(source==3){
+    // Air shed from the bow is carried outward, slows down and diffuses.
+    // Unlike the pressure crest it stays behind in the water.
+    float outflow=4.*driftSpeed*(1.-exp(-age*.25));
+    float flank=sqrt(sqrt(sq(sq(beam+.046))+sq(sq(outflow))));
+    origin=vec2(side*flank,chineStart(e));
+    width=.127+.14*pow(age,.7);
+    h=0.;
+    // More of the deep hull shears past the water. A broad, low energy
+    // sheet persists after the fresh white lip has collapsed.
+    float shear=sqrt(waterline.z/beam)*speed/(speed+.72);
+    air=shear*(1.32+1.1*e.hit.x)*(.86+1.08*exp(-age*1.34))*exp(-age*(.11+.21*drive));
   }else{
-    // Momentum of the propeller jet decays quickly in the surrounding sea.
-    origin=vec2(yawRate*1.1*(1.-exp(-age*3.)),-3.83);
-    origin.y-=1.75*planing*(1.-exp(-age*1.8));
-    normal=vec2(1.,0.);
-    width=wakeWidth*(.395+.58*sqrt(age)+.077*age);
+    // The stern leaves a turbulent core. The outboard adds momentum
+    // along the shaft axis and entrains extra air in this same core.
+    float thrust=waterline.w!=0.?drive:0.;
+    origin=vec2(e.motion.w*1.1*(1.-exp(-age*3.)),waterline.w!=0.?waterline.w:pressure.y);
+    origin.y-=1.75*thrust*(1.-exp(-age*1.8));
+    width=wakeWidth*(.45*beam+(.21+.39*thrust)*sqrt(age)+.077*age);
     spread=.59+.23*age;
-    h=.096*exp(-1.21*age);
-    air=2.48*exp(-.56*age)+.36*exp(-.19*age);
+    h=(.052*drive+.046*thrust)*exp(-1.21*age);
+    float drag=drive*sqrt(waterline.z/beam);
+    air=(1.57*drag+1.68*thrust)*exp(-.56*age)+.35*thrust*exp(-.19*age);
   }
-  // Integrate per metre of travel, with a normalized Gaussian along the
-  // front. The last seconds drain smoothly before leaving the history.
-  float weight=speed/36.*.56419/spread*drive*(1.-smoothstep(8.,12.,age));
+  // Normalize along a crest by distance travelled and drain the last
+  // seconds of history smoothly, including after a change of throttle.
+  float weight=speed/36.*.56419/spread*(1.-smoothstep(8.,12.,age));
   energy=vec4(weight*h*wakeHeight,weight*air*breaking,age,width);
   vec2 corner=vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.;
-  offset=vec2((source==2?2.4:4.7)*width,2.55)*corner;
+  offset=vec2((source<2?4.7:2.45)*width,2.55)*corner;
   vec2 q=origin+normal*offset.x+vec2(-normal.y,normal.x)*offset.y*spread;
-  gl_Position=vec4((e.pos+turn(e.angle)*q)*2./wakeSize.xy,0.,1.);
+  gl_Position=vec4(2.*wakeUV(e.pos+turn(e.angle)*q)-1.,0.,1.);
 }

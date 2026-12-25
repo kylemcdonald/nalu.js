@@ -7,6 +7,7 @@ import {
 } from 'nalu.js'
 import { yamaha23, skiffSections } from '../web/lib/yamaha.js'
 import { yachtAt } from '../web/lib/scenes.js'
+import { doryWake, skiffWake, pressureSources } from '../web/lib/wake.js'
 import { resources } from '../web/lib/resources.js'
 import { chapters } from '../web/guide-text.js'
 
@@ -125,6 +126,30 @@ test('the water cut uses the same chine and rail stations as the Yamaha', () => 
     for (const [x, y] of [[0.858 * width, chine], [width, rim - 0.038]])
       assert.ok(skin.has([x, y, z].map(v => v.toFixed(4)).join()))
   }
+})
+
+test('both hulls place sources at the immersed entry and run', () => {
+  for (const { waterline, pressure } of [doryWake, skiffWake]) {
+    const [beam, length, draft] = waterline
+    const [bow, stern, fore, aft] = pressure
+    assert.ok(bow > 0 && stern < 0 && bow - stern <= length)
+    assert.ok(draft > 0 && fore > 0 && aft > 0 && Math.max(fore, aft) <= beam)
+  }
+  assert.ok(doryWake.waterline[2] > skiffWake.waterline[2])
+  assert.equal(doryWake.waterline[3], 0)
+  assert.ok(skiffWake.waterline[3] < skiffWake.pressure[1])
+  assert.equal(createScene('sailing').wakeTurbulence, 1)
+  assert.equal(createScene('speedboat').wakeTurbulence, 1)
+})
+
+test('a square transom sheds water and deeper slices contribute less', () => {
+  const slice = widths => widths.map(x => [-x, x])
+  const top = slice([1, 1, 1, 1, 1]), bottom = slice([0, 0, 1, 0, 0])
+  const hull = { from: -2, to: 2, draft: 1, sides: [top] }
+  assert.deepEqual(pressureSources(hull).pressure, [2, -2, 1, 1])
+  const [bow, stern] = pressureSources({ ...hull, sides: [top, bottom] }).pressure
+  assert.equal(bow, -stern)
+  assert.ok(bow > (2 + 0.5) / 2 && bow < 2)
 })
 
 test('the motor course crosses itself and reports the velocity along its tangent', () => {

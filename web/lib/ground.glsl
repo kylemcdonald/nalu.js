@@ -9,6 +9,6 @@ void main(){
     to=heave(from,0.,.04,lod);
     from=-to.xz;
   }
-  if(motorBoat)to.y+=motorWake(boat,.04).x;
+  if(boatEnabled)to.y+=wakeSurface(boat,.04).x;
   frag=vec4(to.y,0.,0.,1.);
 }

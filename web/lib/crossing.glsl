@@ -11,12 +11,12 @@ void main(){
     vec2 h;
     for(int side=0;side<2;side++){
       vec2 pos=yacht.xy+turn(yacht.z)*stationAt(side,j);
-      float field=textureLod(wavePatch,pos/wakeSize.xy+.5,0.).b;
+      float field=textureLod(wavePatch,wakeUV(pos),0.).b;
       h[side]=.49*tanh(field/.49);
     }
     beam+=vec4(.18,.37,.29,.16)[j]*h;
     pitchChange+=vec4(-.19,-.04,.08,.15)[j]*(h.x+h.y)*.5;
   }
-  pose.xyz+=vec3(.5*(beam.x+beam.y),.86*atan(pitchChange),.48*atan((beam.x-beam.y)/1.2));
+  pose.xyz+=vec3(.5*(beam.x+beam.y),.86*atan(pitchChange),.48*atan((beam.x-beam.y)/(1.55*waterline.x)));
   frag=pose;
 }

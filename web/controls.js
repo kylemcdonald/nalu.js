@@ -20,6 +20,7 @@ export const focusTick = (x) =>
 export const focusDistance = (v) => (v === 1000 ? 0 : +(0.1 * 3000 ** (v / 1000)).toFixed(2))
 const wakeFields = [
   ['foam', 'Wake foam', 0, 2, 0.01, pct],
+  ['wakeTurbulence', 'Wake turbulence', 0, 2, 0.01, pct],
   ['wakeWidth', 'Wake width', 0.5, 1.8, 0.01, pct],
   ['wakeHeight', 'Wave height', 0, 2, 0.01, pct],
   ['breaking', 'Breaking', 0, 2, 0.01, pct],
@@ -145,6 +146,8 @@ export function buildOptions(container, tab, p, onChange, pickFocus, changeSpeed
     input.id = 'opt-' + key
     if (section === 'Surface waves' || section === 'Ripples') shortWaves.push(input)
     if (section === waterSections[ship] && key !== ship) hull.push(input)
+    if (key === 'wakeTurbulence')
+      input.title = 'Controls the choppy surface and fine bumps in the foam. Set to 0% to see the underlying crests.'
     if (key === 'swellSpread')
       input.title = 'At 0° all swell components travel in exactly the same direction.'
     if (key === 'swellWidth')

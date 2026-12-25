@@ -1,51 +1,64 @@
-import { yachtAt } from './scenes.js'
+import { rate } from './bow.js'
+import contours from './hulls.json' with { type: 'json' }
+import { skiffSlices } from './yamaha.js'
 
-export const N = 512,
-  STEP = [0.08, 0.125], // metres: across, along
-  AHEAD = 12 // metres of the map in front of the middle of the boat
-export const wakeSize = [N * STEP[0], N * STEP[1], AHEAD]
+// Reduce each half of the thin-ship source distribution to its centre of
+// pressure. Weight the change in immersed breadth along each slice, not
+// the breadth itself. A square transom includes a step down to zero.
+export function pressureSources({ from, to, sides, draft }, propeller = 0) {
+  const widths = sides.map(row => row.map(([lo, hi]) => (hi - lo) / 2))
+  const beam = Math.max(...widths[0])
+  const dz = (to - from) / (widths[0].length - 1)
+  const ends = [0, 0], weights = [0, 0]
+  widths.forEach((row, j) => {
+    const depth = (j + 0.5) * draft / widths.length
+    const attenuation = Math.exp(-depth / (0.45 * beam))
+    for (let i = 0; i <= row.length; i++) {
+      const flux = (row[i - 1] ?? 0) - (row[i] ?? 0)
+      const end = flux > 0 ? 0 : 1
+      const weight = Math.abs(flux) * attenuation
+      ends[end] += weight * Math.max(from, Math.min(to, from + (i - 0.5) * dz))
+      weights[end] += weight
+    }
+  })
+  const [bow, stern] = ends.map((sum, i) => sum / weights[i])
+  const at = z => widths[0][Math.round((z - from) / dz)]
+  return {
+    waterline: [beam, to - from, draft, propeller],
+    pressure: [bow, stern, at(bow), at(stern)],
+  }
+}
+
+export const doryWake = pressureSources(contours[0][0])
+export const skiffWake = pressureSources(skiffSlices(), -3.83)
+
+// Leave the grid fixed in the water around the centre of each course.
+// Store signed elevation, air, recrossable waves and fresh turbulence.
+const size = 1024
+export const wakeSpan = 128
 
 export function hullWaves(gl, map, target, program, draw, mipmap) {
-  const field = map(N, N, gl.RGBA16F)
-  const wash = program('wash'), contact = program('contact')
-  const patch = target(N, N, [map(N, N, gl.RG16F)])
-  const result = target(N, N, [map(N, N, gl.RGBA16F, true)])
-  // The yacht travels at a constant speed. One wake serves its entire course.
-  let task, rejectTask, computation, ready = false
-  function stop() {
-    task?.terminate()
-    task = rejectTask = null
-  }
-  function prepare() {
-    computation ??= new Promise((resolve, reject) => {
-      rejectTask = reject
-      task = new Worker(new URL('wake-worker.js', import.meta.url), { type: 'module' })
-      task.onmessage = ({ data }) => {
-        if (!task) return
-        if (data.error) return reject(new Error(data.error))
-        gl.bindTexture(gl.TEXTURE_2D, field)
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA, gl.FLOAT, data)
-        ready = true
-        resolve()
-      }
-      task.onerror = task.onmessageerror = (e) => reject(new Error(e.message || 'Wake worker failed'))
-      task.postMessage(yachtAt(0)[3])
-    }).finally(stop)
-    return computation
-  }
-  return {
-    prepare,
-    dispose() {
-      rejectTask?.(new Error('Ocean disposed'))
-      stop()
-    },
-    get settling() { return !!task },
-    update(bowState) {
-      if (!computation) prepare().catch((e) => console.error('No wake', e.message))
-      draw(wash, patch, { bowState, wakeField: field, wakeSize, steady: ready })
-      draw(contact, result, { wavePatch: patch.tex, wakeStep: STEP })
-      mipmap(result.tex)
-      return result.tex
-    },
+  const packets = program('rollers', 'packets')
+  const contact = program('contact')
+  const crossing = program('crossing')
+  const pose = target(1, 1, [map(1, 1)])
+  const patch = target(size, size, [map(size, size)])
+  const result = target(size, size, [map(size, size, gl.RGBA16F, true)])
+  const wakeStep = [wakeSpan / size, wakeSpan / size]
+  // Three emission times between successive hull readings. Each contributes
+  // two pairs of divergent waves, two transverse waves, two sheets of
+  // entrained air off the flanks and the wash down the middle.
+  const emissions = { strips: 12 * rate * 3 * 9, count: 4 }
+  return () => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, patch.fb)
+    gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0])
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE)
+    draw(packets, patch, {}, emissions)
+    gl.disable(gl.BLEND)
+    draw(crossing, pose, { wavePatch: patch.tex })
+    draw(contact, result, { wavePatch: patch.tex, wakeStep })
+    mipmap(result.tex)
+    return { wakeMap: result.tex, hullPose: pose.tex }
   }
 }

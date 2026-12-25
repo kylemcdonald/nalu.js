@@ -434,6 +434,16 @@ void shade(){
     return;
   }
 #endif
+  // Sub-grid bubbles belong to the material. Keep them out of the
+  // geometric slope readback and light the wake with their own normal.
+  Froth froth=clearWater;
+  if(boatEnabled){
+    froth=aeration(view.xz+boat,footprint);
+    slope+=froth.slope;
+    n=normalize(vec3(slope.x,1.,slope.y));
+    r=reflect(v,n);
+  }
+  float roughAir=wakeTurbulence*(.65*froth.air+.35*froth.cover);
   // For resolved waves, integrate the local linearized normal over
   // the footprint. For smaller waves the filtered second moments retain
   // the slope variance that would disappear from the averaged normal.
@@ -470,6 +480,10 @@ void shade(){
   vec2 sight=turn(-sunX)*normalize(v.xz+vec2(0.,1.e-6));
   n=visibleFacet(v,n,dot(max(between,vec2(0.)),sight*sight));
   vec2 spread=vec2(dot(moment,sight*sight),dot(moment,sight.yx*sight.yx))+.5*baseRoughness2;
+  // Unresolved bubbles broaden the sky reflection and extinguish the
+  // narrow water glint under a whitecap before the lens spreads it.
+  spread+=.029*roughAir;
+  variance+=.029*roughAir;
   if(skim>0.&&sunH>0.){
     // A face turned to the sun takes in more light than one turned away. Where the eye looks
     // toward the sun through a crest, light comes out of it that went in behind.
@@ -483,11 +497,11 @@ void shade(){
   float mirrored;
   vec3 lit=optical(v,n,spread,mirrored);
   vec3 sparkle=vec3(0.);
-  float sunSpot=0.,shade=0.;
+  float sunSpot=0.;
   if(sunNow().g>0.){
     // Occlusion narrows the distribution of facets that can reflect
     // the sun once the wind sea is smaller than a pixel.
-    sparkle=(1.-shade)*sunlit(v,n,variance*(1.-.53*(1.-drawn)));
+    sparkle=(1.-froth.cover)*sunlit(v,n,variance*(1.-.53*(1.-drawn)));
     lit+=sparkle;
     sunSpot=max(0.,dot(lit,LUMA)-1.); // light the picture cannot hold: bloom.glsl spreads it
   }
@@ -506,7 +520,7 @@ void shade(){
   if(aboveClouds){vec4 low=textureLod(simLow,gl_FragCoord.xy/size,0.);lit=lit*low.a+simCamera(low.rgb);}
   vec3 col=255.*encode(lit);
   if(boatEnabled)
-    col=255.*fromPaint(churn(255.*toPaint(col/255.),view+vec3(boat.x,height,boat.y),footprint,n,r)/255.);
+    col=255.*fromPaint(churn(255.*toPaint(col/255.),view+vec3(boat.x,height,boat.y),froth,n,r)/255.);
   if(edge<1.)col=mix(255.*sky(a,0.,0.),col,edge);
   frag=vec4(max(col/255.,vec3(0)),min(SPOT,sunSpot));
   if(debugView>0.){

@@ -8,7 +8,7 @@ float randomAt(int i){
 void main(){
   int id=gl_InstanceID;
   float side=(id&1)==0?-1.:1.;
-  bool prop=id%5==0;
+  bool prop=waterline.w!=0.&&id%5==0;
   float seed=randomAt(id);
   float period=.54+.28*randomAt(id+4000);
   float t=clock/period+seed;
@@ -16,10 +16,10 @@ void main(){
   int k=id+int(mod(floor(t),256.))*193;
   float a=randomAt(k+8000),b=randomAt(k+12000),c=randomAt(k+16000);
   Emission e=emitted(age,side);
-  float drive=smoothstep(1.8,9.,e.speed);
+  float drive=sq(e.speed)/(sq(e.speed)+26.);
   float impact=prop?.75:.24+.51*e.hit.x+.87*e.hit.y;
-  float z=prop?-3.83-.47*c:chineStart(e)+.48-1.86*c;
-  float x=side*(prop?.23:.76);
+  float z=prop?waterline.w-.47*c:chineStart(e)+.48-1.86*c;
+  float x=side*(prop?.23:waterline.x);
   float up=(.96+1.36*a)*(.62+.47*impact)*(.62+.38*drive);
   vec2 velocity=vec2(side*(1.26+1.58*b)*wakeWidth,prop?-2.7:1.74*b);
   vec2 world=e.pos+turn(e.angle)*(vec2(x,z)+age*velocity);

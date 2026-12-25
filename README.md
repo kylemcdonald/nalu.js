@@ -10,6 +10,8 @@ Choose **Daytime**, **Sunset**, **Cloudy**, **Sailing** or **Speedboat** with th
 
 In **Speedboat**, drag to orbit the skiff. Open **Controls → Water** to change its top speed in knots, adjust the wake or turn off **Follow boat** to watch from a fixed position. Try setting the speed to zero as the skiff leaves a turn. The rings continue to spread and the foam breaks up. Press **Space** to pause and inspect the wake from another angle.
 
+In either boat scene, **Controls → Water → Wake turbulence** adjusts the uneven surface of the whitewater. Pause and move it between 0% and 100% to compare the same crest. **Wake foam** controls how much whitewater you see, and **Wave height** scales the displacement.
+
 | Action | Control |
 | --- | --- |
 | Look around | Drag |
@@ -68,7 +70,7 @@ Copy [web/lib](web/lib) into your static assets as a directory. Keep the shaders
 
 | Method | Behavior |
 | --- | --- |
-| `await ocean.prepare(scene)` | Optionally precompute the wave spectrum and, if enabled, the wake. |
+| `await ocean.prepare(scene)` | Optionally precompute the wave spectrum and initialize the active boat’s GPU resources. |
 | `ocean.render(seconds, scene, { width, height })` | Draw at an absolute time. Dimensions default to the canvas buffer. Returns the rendered camera pose, local water level, `yacht` (either vessel's pose, or null) and a `settling` flag. For a still image, redraw at the same time while settling. |
 | `ocean.focusAt(x, y)` | Measure distance in metres at normalized screen coordinates from the top left. Zero means infinity. Assign the result to `scene.focus`. |
 | `ocean.readSurface(buffer)` | Available with `{ geometry: true }`. Reads the last frame into a `Uint16Array(width * height * 4)` of half-float bits, bottom row first. Channels are height, x slope, z slope and water coverage. |
@@ -82,9 +84,7 @@ The sea is a mesh of about a million small triangles, and its shader is expensiv
 
 `createScene('sailing')` starts with the yacht enabled. Set `scene.capeDory = true` on any scene to try it. Its course is independent of the camera. Water-only scenes can run without allocating the hull and wake buffers.
 
-1. [scenes.js](web/lib/scenes.js) computes position, heading and speed from time. [dory.js](web/lib/dory.js) builds the geometry in metres.
-2. [bow.js](web/lib/bow.js) selects modes from the water spectrum and samples them at the hull's recent positions. [hull.glsl](web/lib/hull.glsl) computes the hull response.
-3. [wake-worker.js](web/lib/wake-worker.js) computes a steady wake from waterline slices. [wash.glsl](web/lib/wash.glsl) adds the bow's response to the moving sea. The renderer also draws shadows and reflections.
+[dory.js](web/lib/dory.js) builds the geometry in metres. The boat follows a circle defined in [scenes.js](web/lib/scenes.js). Set `scene.heel` in degrees to adjust how far it leans under sail.
 
 ### Speedboat example
 
@@ -102,7 +102,14 @@ The skiff runs a figure eight, slowing into the bends and reaching full speed at
 
 [yamaha.js](web/lib/yamaha.js) builds the open hull, molded liner, transom and swiveling motor in metres. The hull length is 23 ft. The remaining dimensions are estimates from photographs.
 
-[planing.js](web/lib/planing.js) reconstructs the last twelve seconds of the course on a grid fixed to the sea. [packets.glsl](web/lib/packets.glsl) sends waves out from the bow and stern and spreads the propeller wash. Their heights add where they cross. [crossing.glsl](web/lib/crossing.glsl) samples older waves under the hull to adjust its lift, pitch and roll. The wake remains visible in the height and normal views with `foam` set to zero. This is a real-time visual approximation.
+### How both wakes work
+
+1. [bow.js](web/lib/bow.js) samples the moving sea at eight hull stations along the recent course. [hull.glsl](web/lib/hull.glsl) estimates the boat’s lift, trim and heel, the pressure at each side of the bow and the vertical motion relative to the water.
+2. [wake.js](web/lib/wake.js) estimates bow and stern pressure centres from changes in submerged width at several depths. [packets.glsl](web/lib/packets.glsl) emits divergent and transverse waves from those centres throughout the speed range. Both boats shed air along their sides. The outboard adds momentum and bubbles to the stern wash.
+3. The renderer sums the last twelve seconds of emissions on a grid fixed to the water. [crossing.glsl](web/lib/crossing.glsl) samples older waves under the boat so it rides over its own wake. This is a real-time approximation.
+4. [contact.glsl](web/lib/contact.glsl) and [wake.glsl](web/lib/wake.glsl) displace the mesh and perturb its slopes in turbulent areas. [froth.glsl](web/lib/froth.glsl) adds smaller bumps, patches of bubbles and diffuse light. The renderer broadens reflections and suppresses glints where foam covers the water.
+
+`wakeTurbulence` defaults to 1. Set it to 0 for smooth crests or raise it to 2 for rougher water. Setting `foam` to 0 hides the foam and spray while retaining the physical wake in the height and normal views.
 
 ## Development and credits
 
