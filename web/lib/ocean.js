@@ -73,6 +73,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
   if (geometry) src.common = '#define GEOMETRY\n' + src.common
   src.copyWater =
     'in vec2 uv; uniform sampler2D source; out vec4 frag; void main(){frag=texture(source,uv);}'
+  src.far = full.replace('0.,1.);', '1.,1.);')
   src.common += '\n' + src.wake
   src.mesh = src.heave + src.mesh
   src.ground = src.heave + src.ground
@@ -103,15 +104,24 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     }
     return { p, uniforms }
   }
-  const [evolve, fft, normal, air, lens, crest, bloomPass] =
-    ['evolve', 'fft', 'normal', 'air', 'lens', 'crest', 'bloom'].map((n) => program(n))
+  const [evolve, fft, normal, lens, crest, bloomPass] =
+    ['evolve', 'fft', 'normal', 'lens', 'crest', 'bloom'].map((n) => program(n))
   // Where the flat attribute of a triangle comes from. Metal and Direct3D take the first
   // vertex; ask for that where we can, or the driver rewrites every strip.
   const leading = gl.getExtension('WEBGL_provoking_vertex')
   leading?.provokingVertexWEBGL(leading.FIRST_VERTEX_CONVENTION_WEBGL)
   const corner = program('mesh')
+  // The blur decodes some forty samples per pixel. One program for each camera curve, built
+  // when a scene first blurs, spares it from choosing the curve for every sample.
+  const blurs = new Map()
+  const blurFor = (r) => {
+    if (![0, 1, 2, 3, 4].includes(r)) return lens
+    if (!blurs.has(r)) blurs.set(r, program('lens', '', ['RESPONSE ' + r + '.']))
+    return blurs.get(r)
+  }
   const sea = program('sea', 'sea', ['LEADING ' + (leading ? 0 : 2)])
   const water = program('water', 'light')
+  const air = program('air', 'far')
   const skyLink = await linkSky(gl, gpu)
   const range = program('range')
   const ground = program('ground')
@@ -566,12 +576,11 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       gl.disable(gl.DEPTH_TEST)
       mipmap(mirror.tex)
     }
-    stage?.('Sky background')
     if (inspect) {
       // The fixed study view lies entirely below the horizon.
       gl.bindFramebuffer(gl.FRAMEBUFFER, view.fb)
       gl.clear(gl.COLOR_BUFFER_BIT)
-    } else draw(air, view)
+    }
     stage?.('Water surface')
     draw(corner, corners)
     gl.bindFramebuffer(gl.FRAMEBUFFER, triangles.fb)
@@ -579,6 +588,16 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     gl.clear(gl.DEPTH_BUFFER_BIT)
     gl.enable(gl.DEPTH_TEST)
     draw(sea, triangles, { corners: corners.tex }, { strips: grid[1], count: 2 * (grid[0] + 1) })
+    if (!inspect) {
+      // Only where no wave hides the sky.
+      stage?.('Sky background')
+      gl.depthMask(false)
+      gl.depthFunc(gl.LEQUAL)
+      draw(air, view)
+      gl.depthFunc(gl.LESS)
+      gl.depthMask(true)
+      stage?.('Water surface')
+    }
     gl.disable(gl.DEPTH_TEST)
     draw(water, view, { triangles: triangles.tex, corners: corners.tex })
     if (inspect && !p.throughLens) {
@@ -614,11 +633,12 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     params.radiusMap = radius?.tex ?? scene.depth
     // At zero softness and aperture there is nothing to convolve.
     const sharp = !params.useFocus && p.lensBlur === 0
+    const pass = sharp ? lens : blurFor(p.response)
     if (!debug && !sharp) {
       temp ??= target(scene.w, scene.h, [map(scene.w, scene.h)])
-      draw(lens, temp, { source: scene.tex, prior: scene.tex, horizontal: 1, blur: 0 })
+      draw(pass, temp, { source: scene.tex, prior: scene.tex, horizontal: 1, blur: 0 })
     }
-    if (!debug) draw(lens, dest, {
+    if (!debug) draw(pass, dest, {
       source: sharp ? scene.tex : temp.tex,
       prior: blur > 0 ? prior.tex : scene.tex,
       horizontal: 0,

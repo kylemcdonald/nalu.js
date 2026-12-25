@@ -72,6 +72,10 @@ Copy [web/lib](web/lib) into your static assets as a directory. Keep the shaders
 | `ocean.readSurface(buffer)` | Available with `{ geometry: true }`. Reads the last frame into a `Uint16Array(width * height * 4)` of half-float bits, bottom row first. Channels are height, x slope, z slope and water coverage. |
 | `ocean.dispose()` | Terminate workers and release GPU resources. |
 
+### How a frame is drawn
+
+The sea is a mesh of about a million small triangles, and its shader is expensive. To shade each pixel only once, [mesh.glsl](web/lib/mesh.glsl) works out the corners into a texture, [sea.glsl](web/lib/sea.glsl) draws the number of the triangle each pixel shows, and [water.glsl](web/lib/water.glsl) then shades the picture in a single pass. Drawing and shading together would run the shader several times per pixel, because GPUs shade whole 2×2 blocks for every triangle.
+
 ### Cape Dory example
 
 `createScene('sailing')` starts with the yacht enabled. Set `scene.capeDory = true` on any scene to try it. Its course is independent of the camera. Water-only scenes can run without allocating the hull and wake buffers.

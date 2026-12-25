@@ -76,7 +76,7 @@ float aloft(float range,float tile){
 }
 // Displacement and compression of the wind sea are linear in the field.
 vec4 windField(sampler2D field,vec2 world,float mip,Untiled u){
-  vec4 sum=u.near*textureLod(field,world/tiles.x,mip);
+  vec4 sum=u.near>0.?u.near*textureLod(field,world/tiles.x,mip):vec4(0.);
   if(u.near<1.)for(int i=0;i<3;i++){
     vec4 part=textureLod(field,copyAt(u,i,world,tiles.x)/tiles.x,mip);
     part.xz=transpose(u.turned[i])*part.xz;
@@ -141,7 +141,11 @@ uniform float drift;
 // (analysis/drone_exposure.py), 4 a plain camera. Light is in the camera's BT.2020 primaries
 // for 1 and 2, so clips of one sea share one water colour. All run on past full signal, so light brighter than the sensor's limit survives
 // until the lens has spread it.
+#ifdef RESPONSE
+const float response=RESPONSE;
+#else
 uniform float response;
+#endif
 const vec3 LUMA=vec3(.2126,.7152,.0722);
 const float LOOK_X[11]=float[11](-10.0000,-8.5000,-7.0000,-6.0000,-5.0000,-4.0000,-3.0000,-2.0000,-1.2000,-0.5000,0.3000);
 const float LOOK_Y[11]=float[11](-0.0799,0.0076,0.0388,0.0836,0.1583,0.2720,0.4177,0.5965,0.7740,0.8767,0.9965);

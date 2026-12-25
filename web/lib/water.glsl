@@ -214,7 +214,7 @@ vec4 scattered(sampler2D field,vec4 own,Untiled u,vec2 at,vec2 span,float lod,fl
 // The variance of slopes finer than `mip` around a point, from the same copies as the waves.
 // Read from the plain tile it would draw the tile's repeats across the sea in rows.
 vec2 unseen(sampler2D field,vec2 at,float tile,float mip,mat2 basis,Untiled u){
-  vec4 own=textureLod(field,at/tile,mip);
+  vec4 own=u.near>0.?textureLod(field,at/tile,mip):vec4(0.);
   vec2 o=basis*own.xy,sum=u.near*u.near*max(own.zw-o*o,vec2(0.));
   if(u.near<1.)for(int i=0;i<3;i++){
     vec4 part=textureLod(field,copyAt(u,i,at,tile)/tile,mip);
@@ -332,7 +332,8 @@ void shade(){
   float windLod=log2(max(footprint,windWidth)*float(N))+softness;
   float longLod=log2(max(footprint,longWidth)*float(N))+softness;
   Untiled cells=untile(world,length(view.xz));
-  vec4 A=filtered(slopeMap0,world,stepUV,windLod,tiles.x);
+  // Far off only the scattered copies count.
+  vec4 A=cells.near>0.?filtered(slopeMap0,world,stepUV,windLod,tiles.x):vec4(0.);
   mat2 basis=turn(-sunX-.274);
   if(cells.near<1.)A=scattered(slopeMap0,A,cells,world,stepUV,windLod,tiles.x,basis);
   // Toward the horizon a pixel spans many waves. Their mean slope is nothing and their
@@ -372,8 +373,8 @@ void shade(){
     vec2 seen=basis*face*faces;
     A.zw+=updated*updated-old*old-min(.61*missing,seen*seen);
   }
-  vec4 C=filtered(slopeLong,swellPos,alongSwell,longLod,tiles.z);
   Untiled apart=scatter(swellPos,tiles.z,aloft(length(view.xz),tiles.z),.22*loosen);
+  vec4 C=apart.near>0.?filtered(slopeLong,swellPos,alongSwell,longLod,tiles.z):vec4(0.);
   if(apart.near<1.)C=scattered(slopeLong,C,apart,swellPos,alongSwell,longLod,tiles.z,basis*longRot);
   // Sample compression on the same moving surface. Scale both slope
   // and variance to keep reflection roughness consistent across mips.

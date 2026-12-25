@@ -67,10 +67,15 @@ vec3 wakeSurface(vec2 pos,float cell){
   wave.yz=turn(yacht.z)*wave.yz;
   return wave;
 }
+// Across: noise, and the bend of the trail over the same distance at the narrowest wake.
+const vec2 REACH=vec2(4.,1.);
 vec3 foamFromHull(vec3 col,vec2 pos,vec2 q,float footprint,vec3 n,float sunlit){
   // Water stirred up long ago lies in larger, slower whirls: push the edges of the foam about.
   float bow=wakeSize.z-8.4,aft=max(0.,bow-q.y),age=aft/max(.4,yacht.w);
   vec2 p=pos+vec2(.07,.112)*age;
+  // The whirls below move a point by less than a metre. Past that the map has no foam to move.
+  vec2 far=abs(vec2((q.x-oldTrail(q.y))/wakeWidth,q.y-wakeSize.z+.5*wakeSize.y))-.5*wakeSize.xy;
+  if(far.x>REACH.x||far.y>REACH.y)return col;
   float swirl=fbm(p*.72+vec2(.08,-.07)*clock);
   float micro=fbm(p*5.2+.09*clock+1.67*swirl);
   float density=foam*wakeAt(q+vec2(1.6*swirl,1.1*micro)*min(.55,.05+.05*aft),max(footprint,.02+.006*aft)).w;
