@@ -122,15 +122,18 @@ float noise(vec2 p){
   vec2 f=fract(p);
   return textureLod(noiseMap,(floor(p)+f*f*(3.-2.*f)+.5)/256.,0.).x;
 }
-float fbm(vec2 p){
+float fbm(vec2 p,float footprint){
   float s=0.,a=.54;
   for(int i=0;i<7;i++){
-    s+=a*(noise(p)-.5);
+    if(footprint>=.85)break;
+    s+=a*(noise(p)-.5)*(1.-smoothstep(.28,.85,footprint));
     p=mat2(1.76,1.09,-1.09,1.76)*p+vec2(82.5,3);
+    footprint*=2.07;
     a*=.53;
   }
   return s;
 }
+float fbm(vec2 p){return fbm(p,0.);}
 float az(vec3 v){return atan(v.x,v.z);}
 vec3 sun(){return vec3(sin(sunX)*cos(sunH),sin(sunH),cos(sunX)*cos(sunH));}
 uniform bool boatEnabled,motorBoat;
@@ -208,7 +211,6 @@ vec3 encode(vec3 x){return encodeAs(x,response);}
 // Boat paint and spray were matched as code values at the flight's usual
 // exposure, `paintStop` times the one the sea is rendered at.
 uniform float paintStop;
-vec3 toPaint(vec3 c){return paintStop==1.?c:encode(decode(c)*paintStop);}
 vec3 fromPaint(vec3 c){return paintStop==1.?c:encode(decode(c)/paintStop);}
 // The simulated sky (sky-sim.js): its dome in physical light, taken to the
 // camera's own by three rows of a matrix that hold exposure and white balance.

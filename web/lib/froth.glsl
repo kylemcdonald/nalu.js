@@ -11,10 +11,10 @@ Froth aeration(vec2 pos,vec2 parcel,float footprint){
   // Parcel coordinates ride the orbital motion of the sea. Shear the
   // residue slowly in this frame while the white lip moves through it.
   vec2 v=turn(.76)*parcel;
-  vec2 eddy=vec2(fbm(.83*v+.078*clock),fbm(turn(-1.31)*v*1.08-.061*clock));
+  vec2 eddy=vec2(fbm(.83*v+.061*clock,.83*footprint),fbm(turn(-1.31)*v*1.08-.054*clock,1.08*footprint));
   vec2 p=v+1.19*eddy;
-  float swirl=fbm(p*1.96+vec2(.067,-.073)*clock);
-  float micro=fbm(p*6.2+.091*clock+1.18*swirl);
+  float swirl=fbm(p*1.96+vec2(.05,-.06)*clock,2.7*footprint);
+  float micro=fbm(p*6.2+.075*clock+1.18*swirl,8.*footprint);
   vec2 drift=.68*eddy+.13*vec2(swirl,micro);
   vec4 film=wakeField(parcel+drift,footprint,1.);
   float lip=foam*wakeField(pos+.52*drift,footprint,1.).x;
@@ -35,15 +35,20 @@ Froth aeration(vec2 pos,vec2 parcel,float footprint){
   // ribbons along the edge of the deposited foam. Unresolved strands
   // contribute fractional coverage rather than glittering in and out.
   vec2 warp=film.zw/(1.+length(film.zw));
-  vec2 lattice=p*vec2(2.72,1.82)+warp+1.45*vec2(swirl,micro)+.045*clock;
+  vec2 lattice=p*vec2(2.72,1.82)+.27*warp+1.45*vec2(swirl,micro)+.032*clock;
   float seam=abs(noise(lattice)-.5+.25*micro+.18*coarse.z+.12*fine.z);
-  float web=1.-smoothstep(.014,.084,seam);
-  web=mix(web,.18,smoothstep(.032,.18,footprint));
   float graininess=.37*coarse.z+.48*fine.z+.52*grain.z;
-  float strands=web*smoothstep(.03,.54,depth);
-  float islands=smoothstep(.31,1.29,strength+sqrt(strength)*(.74*micro+graininess));
+  // Thinner patches open up first. Integrate the edge over the pixel
+  // so a line can thin to a faint trace without snapping on and off.
+  float wet=smoothstep(-.24,.28,.68*micro+swirl+graininess);
+  float thickness=mix(.016,.116,wet);
+  float blur=.035+1.45*footprint;
+  float web=1.-smoothstep(thickness-blur,thickness+blur,seam);
+  web=mix(web,.17,smoothstep(.043,.19,footprint));
+  float strands=web*smoothstep(.015,.59,depth)*(.48+.52*wet);
+  float islands=smoothstep(.19,1.23,strength+sqrt(strength)*(1.05*micro+graininess));
   float holes=smoothstep(.07,.42,seam-graininess)*(.77-.48*smoothstep(.48,2.7,strength));
-  float cover=max(islands*(1.-holes),.83*strands);
+  float cover=max(islands*(1.-holes),.82*strands);
   float agitation=wakeTurbulence*(.28*air+.72*cover);
   vec2 slope=agitation*(.14*coarse.xy+.2*fine.xy+.24*grain.xy);
   return Froth(slope,air,cover,1.+.18*micro+.41*graininess);

@@ -32,7 +32,7 @@ export function pressureSources({ from, to, sides, draft }, propeller = 0) {
 export const doryWake = pressureSources(contours[0][0])
 export const skiffWake = pressureSources(skiffSlices(), -3.83)
 
-// Leave the grid fixed in the water around the centre of each course.
+// Leave the grid fixed in the water around the course.
 // Accumulate elevation, rising bubbles, older waves and floating foam.
 const size = 1024
 export const wakeSpan = 128
@@ -47,9 +47,8 @@ export function hullWaves(gl, map, target, layers, program, draw) {
   // Keep them in one array to stay within WebGL 2's fragment sampler limit.
   const result = layers(size, size, 2, gl.RGBA16F, true)
   const wakeStep = [wakeSpan / size, wakeSpan / size]
-  // Each fixed tick contributes
-  // two pairs of divergent waves, two transverse waves, two sheets of
-  // entrained air off the flanks and the wash down the middle.
+  // Each fixed tick contributes two pairs of divergent waves, two
+  // transverse waves, two sheets of air and the wash down the middle.
   const emissions = { strips: duration * rate * 9, count: 4 }
   return () => {
     gl.bindFramebuffer(gl.FRAMEBUFFER, patch.fb)
