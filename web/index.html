@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#101d2b" />
+    <title>Ocean Water · nalu.js</title>
+    <link rel="icon" type="image/svg+xml" href="mark.svg" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main id="stage" aria-label="Ocean simulation">
+      <canvas id="sea" aria-label="Animated ocean surface and sky"></canvas>
+      <canvas id="highRange" aria-hidden="true" hidden></canvas>
+      <span id="pickHint" class="glass" role="status" hidden>Tap to focus · Esc to cancel</span>
+      <output id="focusMark" hidden></output>
+    </main>
+    <div id="loading" role="status">Preparing ocean…</div>
+    <div id="hud">
+      <header>
+        <div class="switch glass" role="group" aria-label="Scene">
+          <button id="day" data-scene="daytime" data-icon="sun" title="Daytime (1)">Daytime</button>
+          <button id="sunset" data-scene="sunset" data-icon="set" title="Sunset (2)">Sunset</button>
+          <button id="cloudy" data-scene="cloudy" data-icon="cloud" title="Cloudy (3)">Cloudy</button>
+          <button id="sailing" data-scene="sailing" data-icon="sail" title="Sailing · Cape Dory 27 (4)">Sailing</button>
+        </div>
+        <div class="tools">
+          <button
+            aria-label="Simulation controls"
+            id="tune"
+            class="glass"
+            data-icon="settings"
+            aria-expanded="false"
+            aria-controls="panel"
+            title="Simulation controls (R)"
+          >
+            <span>Controls</span>
+          </button>
+        </div>
+      </header>
+      <aside id="panel" aria-label="Simulation controls" hidden>
+        <div class="panelTop">
+          <h2>Simulation controls</h2>
+          <a id="guideLink" href="explainer.html" target="_blank" rel="noopener" title="How the water works">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14" />
+            </svg>
+            Guide
+          </a>
+          <button aria-label="Close panel" id="close" data-icon="close"></button>
+        </div>
+        <nav aria-label="Simulation controls">
+          <button>Water</button><button>Sky</button><button>Camera</button>
+          <button>Debug</button>
+        </nav>
+        <section id="frameTiming" aria-label="Frame render time" hidden>
+          <div><span>GPU render time</span><output id="gpuTime" aria-live="off">Pending</output></div>
+          <div><span>CPU submission</span><output id="cpuTime" aria-live="off">Pending</output></div>
+          <small>GPU timing follows the last completed frame. CPU timing is for the current frame.</small>
+          <details id="costs">
+            <summary>GPU time by stage</summary>
+            <small id="sampleCount"></small>
+            <ol></ol>
+            <small>Profiling adds some overhead. Times include all passes in the frame.</small>
+          </details>
+        </section>
+        <section id="options"></section>
+        <div class="panelFoot">
+          <button id="reset" data-icon="reset">Reset preset</button>
+          <select id="quality" aria-label="Rendering resolution" title="Rendering resolution">
+            <option value="0">Auto quality</option>
+            <option value="540">540p</option>
+            <option value="720">720p</option>
+            <option value="1080">1080p</option>
+            <option value="1440">1440p</option>
+            <option value="2160">2160p</option>
+          </select>
+        </div>
+      </aside>
+      <output id="fovReadout" class="glass" aria-live="off" hidden></output>
+      <div id="help" class="glass" role="status">
+        <span>Drag to look · Scroll to zoom</span>
+        <span><b>WASD</b> move · <b>Q / E</b> down / up · <b>Shift</b> faster</span>
+      </div>
+      <div id="touchHelp" class="glass" role="status">Drag to look · Pinch to zoom · Slide two fingers to move</div>
+      <footer>
+        <span id="altitude"></span>
+        <select id="format" aria-label="Dynamic range" hidden>
+          <option value="sdr">SDR</option>
+          <option value="hdr">HDR</option>
+        </select>
+        <button
+          id="clean"
+          aria-label="Hide controls"
+          data-icon="eye"
+          title="Hide controls (H) · Tap to restore"
+        ></button>
+        <button id="screen" aria-label="Fullscreen" data-icon="expand" title="Fullscreen (F)"></button>
+      </footer>
+    </div>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

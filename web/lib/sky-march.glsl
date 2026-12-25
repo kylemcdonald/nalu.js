@@ -1,0 +1,181 @@
+in vec2 uv;
+#ifdef SHADOW
+out vec4 frag;
+void main(){
+  vec2 at=(uv-.5)*160.;
+  float s=0.,mu=max(sun.y,.03),L=min(lowThick/mu,30.);
+  for(int i=0;i<20;i++){
+    float t=L*(float(i)+.5)/20.;
+    s+=lowBulk(at+sun.xz*t,t*mu/lowThick,1.5);
+  }
+  frag=vec4(min(s*L/20.*lowDense,40.),0.,0.,1.);
+}
+#endif
+#ifdef MARCH
+// Light of the low clouds and the shade they cast in the air, for one view ray.
+layout(location=0) out vec4 frag; // radiance to add, and what is left of the light behind
+layout(location=1) out vec4 info; // distance to the cloud
+uniform float jitter,pixel;       // size of a pixel, radians
+uniform float bare;
+uniform int steps;
+uniform float shafts;             // 1 lets the clouds shade the air
+uniform vec2 frameSize,nudge;     // nudge: where in its pixel this frame's ray goes
+// Sunlight inside a cloud, per steradian and unit of sunlight. Three parts:
+// light not yet scattered, light bent a few times and still going roughly
+// forward, and light that has forgotten where it came from. The last follows
+// the diffusion solution for a slab: it falls in a straight line from the lit
+// side (front, optical depth to it) to the dark one (back).
+const float SKIN=6.; // depth over which diffuse light leaks out: 1.42/(1-g) for a slab, less for a heap
+float sunInside(float front,float back,float c){
+  float peak=.55*hg(.86,c)+.30*hg(.5,c)+.15*hg(-.25,c),wide=.6*hg(.42,c)+.4*hg(-.12,c);
+  float all=front+back;
+  float even=(back+SKIN)/(all+2.*SKIN)*all/(all+5.);
+  // Diffuse light needs a few bounces to build up, which leaves skins and
+  // bulges darker than creases: the powdered-sugar look of Schneider and Vos.
+  even*=(1.-.34*exp(-.5*front)*sat(.7-.6*c))*mix(.42,1.,exp(-.07*front));
+  return peak*exp(-front)+.80*wide*exp(-.20*front)+(.30+.14*sat(sun.y))*even;
+}
+void main(){
+  vec2 at=uv+nudge/frameSize;
+  vec3 d=viewRay(at);
+  // From below the cloud base the ocean hides these rays. Leave a margin
+  // for the 3x3 reconstruction, subpixel jitter and reprojection. Reflected
+  // rays come from a separate dome pass that always covers the hemisphere.
+  if(bare>.5 && eye<lowBase && d.y < -sin(dip())-8.*pixel){
+    frag=vec4(0.,0.,0.,1.);
+    info=vec4(120.,0.,0.,1.);
+    return;
+  }
+  // Rays into the sea follow the horizon, so the coarse pass has no step there to bleed.
+  if(eye<lowBase){d.y=max(d.y,-sin(dip())+2e-5);d=normalize(d);}
+  float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+jitter);
+  float r=R0+max(eye,.0002);
+  float sea=eye<lowBase?-1.:toSea(r,d.y),far=sea>=0.?sea:1e5;
+  vec3 light=vec3(0.);float left=1.,where=0.,weight=0.;
+  bool some=lowCover>0.;
+  // The part of the ray inside the shell that holds the clouds.
+  float a=0.,b=0.;
+  if(some){
+    float lo=R0+lowBase,hi=R0+(lowBase+lowThick);
+    if(r<lo){a=leave(r,d.y,lo);b=leave(r,d.y,hi);}
+    else{
+      // Factored like leave(): squared radii are too coarse for 32 bits.
+      float m=r*d.y,up=m*m+(hi-r)*(hi+r),down=m*m-(r-lo)*(r+lo);
+      float base=d.y<0.&&down>0.?(r-lo)*(r+lo)/(-m+sqrt(down)):-1.;
+      if(r<hi){a=0.;b=base>=0.?base:leave(r,d.y,hi);}
+      else if(d.y>=0.||up<=0.)some=false;
+      else{a=(r-hi)*(r+hi)/(-m+sqrt(up));b=base>=0.?base:-m+sqrt(up);}
+    }
+    if(a>far)some=false;
+    b=min(min(b,far),a+90.);
+    if(a>200.)some=false;
+  }
+  if(some){
+    float c=dot(d,sun),shade=sheetDirect();
+    float sheet=smoothstep(0.,1.,sheetDepth);
+    vec3 above=mix(skyMean(),sheetGlow(),sheet*(1.-sat(sheetBreak*1.4)));
+    vec3 below=seaMean()*mix(1.,.5,sat(lowCover))*mix(1.,1.3*diffused(sheetDepth),sheet*(1.-sat(sheetBreak*1.4)));
+    // A ray that skims along the layer meets many clouds. With as few steps as the others it
+    // would jump over the edges of some, differently in each frame.
+    int most=int(float(steps)*mix(1.,2.8,smoothstep(12.,60.,(b-a)/lowThick)));
+    float t=a,n=float(most);
+    for(int i=0;i<most;i++){
+      // In clear air, leap by the distance to the nearest cloud (sphere tracing,
+      // Hart 1996). Inside, step finely up close and more coarsely far away.
+      float slow=float(i)/n,dt=max(lowCell*.018,t*.0045)*(1.+2.5*slow*slow);
+      float h=(climb(eye,d.y,t)-lowBase)/lowThick;
+      float clear=clearAt(patchesAt(d.xz*t),clamp(h,0.,1.))*lowCell;
+      if(clear>dt){t+=clear;if(t>=b)break;continue;}
+      float s=t+dt*ign;
+      if(s>=b)break;
+      vec2 here=d.xz*s;
+      float dry=dryness(here);
+      if(dry>=1.){t+=max(dt,.12*lowCell+.01*t);continue;}
+      h=(climb(eye,d.y,s)-lowBase)/lowThick;
+      float foot=s*pixel,rho=lowDensity(here,h,foot,dry);
+      if(rho>.002){
+        float k=rho*lowDense,deep=inside;
+        // The nearest stretch toward the sun with every detail, the rest from the voxels.
+        float near=min(.09*lowCell,.35*lowThick),up=near*sun.y/lowThick,tau=0.;
+        for(int j=0;j<2;j++){
+          float x=j==0?.18:.62,w=j==0?.36:.64;
+          tau+=w*near*lowDense*lowDensity(here+sun.xz*near*x,h+up*x,foot+near*.10,dry);
+        }
+        float wet=1.-sat(dryness(here+sun.xz*lowCell*.8));
+        vec4 g=glowAt(patchesAt(here+sun.xz*near),h+up);
+        float front=tau+g.x*wet,back=glowAt(patchesAt(here),h).w*(1.-dry);
+        float hh=lowBase+h*lowThick,mu=(r*sun.y+s*c)/(R0+hh);
+        vec3 E=sunlight(hh,mu)*shade;
+        vec3 src=E*sunInside(front,back,c);
+        // Skylight seeps down and light from the sea seeps up; near its skin a cloud is open to both.
+        float roof=g.y*(1.-dry),ground=g.z*(1.-dry),open=.45*(1.-deep)*(1.-deep);
+        float sky=mix((ground+SKIN)/(roof+ground+2.*SKIN),.62,open)*exp(-.012*roof);
+        src+=(above*sky+below*(1.-sky))*(1.-.30*sat(k*.02)*exp(-3.*deep));
+        float keep=exp(-k*dt);
+        vec3 add=src*(1.-keep);
+        light+=left*(add*reach(d,s)+(1.-keep)*airlight(d,s));
+        where+=left*(1.-keep)*s;weight+=left*(1.-keep);
+        left*=keep;
+        if(left<.008){left=0.;break;}
+      }
+      t+=dt;
+    }
+  }
+  float cloudAt=weight>1e-4?where/weight:min(a>0.?a:far,120.);
+  // Air in shade scatters less. Walk the ray and take away what the clouds hold back.
+  vec3 lost=vec3(0.);
+  if(lowCover>0.||sheetDepth>0.){
+    float top=max(lowCover>0.?lowBase+.5*lowThick:0.,sheetDepth>0.?sheetHeight:0.);
+    float end=eye<top?min(far,leave(r,d.y,R0+top)):0.;
+    end=min(end,REACH);
+    vec3 before=vec3(0.);
+    for(int i=0;i<18;i++){
+      float x1=(float(i)+1.)/18.,t1=end*x1*x1,x=(float(i)+ign)/18.,t=end*x*x;
+      vec3 now=airlight(d,t1);
+      vec3 p=vec3(0.,r,0.)+d*t;
+      float seen=t>cloudAt?left:1.;
+      lost+=seen*max(now-before,0.)*(1.-lit(p,climb(eye,d.y,t),.25+t*.01));
+      before=now;
+    }
+  }
+  frag=vec4(light-lost*shafts,left);
+  info=vec4(cloudAt,0.,0.,1.);
+}
+#endif
+#ifdef RESOLVE
+// Build a full-size picture from small ones. Each frame's rays pass through a
+// different part of every small pixel, and older frames are carried along to
+// where their clouds have moved.
+uniform sampler2D fresh,freshInfo,past;
+uniform float blend,lift,keepAll;
+uniform vec4 pastView[2];
+uniform vec2 frameSize,nudge,drift;
+out vec4 frag;
+void main(){
+  vec2 f=uv*frameSize-nudge;
+  ivec2 at=ivec2(floor(f)),top=ivec2(frameSize)-1;
+  at=clamp(at,ivec2(0),top);
+  vec4 mean=vec4(0.),sq2=mean,now=mean;float n=0.;
+  for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){
+    ivec2 q=clamp(at+ivec2(x,y),ivec2(0),top);
+    vec4 c=texelFetch(fresh,q,0);
+    vec2 o=vec2(at+ivec2(x,y))+.5-f;
+    float w=exp(-2.6*dot(o,o));
+    now+=w*c;n+=w;mean+=c/9.;sq2+=c*c/9.;
+  }
+  now/=n;
+  // How close this frame's ray came to the middle of this pixel.
+  vec2 o=vec2(at)+.5-f;
+  float hit=exp(-5.*dot(o,o));
+  vec4 dev=sqrt(max(sq2-mean*mean,0.));
+  float t=texelFetch(freshInfo,at,0).r;
+  vec3 p=viewRay(uv)*t;
+  p.xz-=drift;
+  p.y+=lift;
+  vec2 q=pastUV(p,pastView);
+  if(blend>=1.||min(q.x,q.y)<0.||max(q.x,q.y)>1.){frag=now;return;}
+  vec4 old=textureLod(past,q,0.);
+  if(keepAll<.5)old=clamp(old,mean-2.5*dev-1e-3*abs(mean),mean+2.5*dev+1e-3*abs(mean));
+  frag=mix(old,now,min(1.,blend*(.25+1.5*hit)));
+}
+#endif

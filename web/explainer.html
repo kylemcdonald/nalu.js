@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f8f8f4" />
+    <title>How the water works · Ocean simulation</title>
+    <link rel="icon" type="image/svg+xml" href="mark.svg" />
+    <link rel="stylesheet" href="explainer.css" />
+  </head>
+  <body>
+    <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7" /></symbol>
+      <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13" /></symbol>
+      <symbol id="reset" viewBox="0 0 24 24"><path d="M4 5v6h6m-6 0a8 8 0 1 1 1 5" /></symbol>
+      <symbol id="link" viewBox="0 0 24 24">
+        <path
+          d="M14 5l2-2a4 4 0 0 1 6 6l-5 5a4 4 0 0 1-6 0M10 19l-2 2a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0M8 16l8-8"
+        />
+      </symbol>
+      <symbol id="split" viewBox="0 0 24 24">
+        <path d="M12 2v20M9 5H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h5m6-14h5a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-5" />
+      </symbol>
+      <symbol id="start" viewBox="0 0 24 24">
+        <path fill="currentColor" stroke="none" d="M6 3v18l15-9z" />
+      </symbol>
+      <symbol id="stop" viewBox="0 0 24 24">
+        <path fill="currentColor" stroke="none" d="M5 4h5v16H5zm9 0h5v16h-5z" />
+      </symbol>
+      <symbol id="step" viewBox="0 0 24 24"><path d="M18 5v14M6 5l8 7-8 7z" /></symbol>
+      <symbol id="down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7" /></symbol>
+      <symbol id="full" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5m11 5h5v-5" /></symbol>
+    </svg>
+    <main>
+      <header>
+        <div>
+          <p class="eyebrow">Ocean simulation <span>/</span> Interactive guide</p>
+          <h1>How the <em>water</em> works</h1>
+        </div>
+        <div class="links">
+          <button id="share" title="Copy a link to this paused frame and its settings">
+            <svg><use href="#link" /></svg>Copy setup
+          </button>
+          <a class="open" href="./" target="_blank" rel="noopener"
+            >Simulator <svg><use href="#out" /></svg
+          ></a>
+        </div>
+      </header>
+      <div id="shareResult" role="status"></div>
+      <nav id="chapters" aria-label="Guide chapters"></nav>
+      <div class="workspace">
+        <section id="viewer" aria-label="Interactive water">
+          <div class="frame">
+            <div id="screen">
+              <canvas
+                id="sea"
+                aria-label="Live water surface. Select a point to pause and inspect it."
+              ></canvas>
+              <div id="progress" role="status">Preparing the wave fields…</div>
+              <div class="overlay">
+                <label class="picker">
+                  <select id="preset" aria-label="Water preset">
+                    <option value="0">Daytime</option>
+                    <option value="1">Sunset</option></select
+                  ><svg><use href="#down" /></svg>
+                </label>
+                <div class="views">
+                  <label class="picker">
+                    <select id="view" aria-label="Display layer">
+                      <option value="0">Shaded</option>
+                      <option value="1">Height</option>
+                      <option value="2">Tilt</option>
+                      <option value="3">Compression</option>
+                      <option value="4">Fresnel</option>
+                      <option value="6">Mirrored share</option>
+                      <option value="5">Filter size</option></select
+                    ><svg><use href="#down" /></svg>
+                  </label>
+                  <button
+                    id="compare"
+                    aria-label="Split view"
+                    aria-pressed="false"
+                    title="Compare the shaded surface and a diagnostic view"
+                  >
+                    <svg><use href="#split" /></svg><span>Split</span>
+                  </button>
+                </div>
+              </div>
+              <div id="guideLine" aria-hidden="true"></div>
+              <button
+                id="marker"
+                aria-label="Sample location. Use arrow keys to move the point."
+                title="Drag or use arrow keys to inspect a point"
+              ></button>
+              <div id="divider" hidden>
+                <input
+                  type="range"
+                  id="splitter"
+                  aria-label="Shaded share of split view"
+                  min="6"
+                  max="94"
+                  step=".1"
+                  value="50"
+                />
+              </div>
+              <div id="key" hidden><span id="min"></span><i></i><span id="max"></span></div>
+              <span id="leftLabel" hidden>Shaded</span>
+            </div>
+            <div id="player">
+              <button id="play" aria-label="Pause" title="Play or pause (Space)">
+                <svg><use href="#stop" /></svg>
+              </button>
+              <button id="previous" aria-label="Previous frame" title="Back 1/24 second">
+                <svg><use href="#step" /></svg>
+              </button>
+              <button id="forward" aria-label="Next frame" title="Advance 1/24 second">
+                <svg><use href="#step" /></svg>
+              </button>
+              <input
+                id="timeline"
+                aria-label="Time in seconds"
+                type="range"
+                min="0"
+                max="30"
+                step=".001"
+                value="4.8"
+              />
+              <time id="time">4.80 s</time>
+              <label class="picker">
+                <select id="rate" aria-label="Playback speed">
+                  <option value="0.1">0.1×</option>
+                  <option value="0.25">0.25×</option>
+                  <option value="0.5">0.5×</option>
+                  <option value="1" selected>1×</option>
+                </select>
+                <svg><use href="#down" /></svg>
+              </label>
+              <button id="expand" title="Fullscreen" aria-label="Toggle fullscreen">
+                <svg><use href="#full" /></svg>
+              </button>
+            </div>
+          </div>
+        </section>
+        <article id="chapter" aria-labelledby="topic">
+          <div class="overline">
+            <span id="index" class="eyebrow"></span
+            ><button id="resetChapter">
+              <svg><use href="#reset" /></svg>Reset
+            </button>
+          </div>
+          <h2 id="topic"></h2>
+          <p class="intro" id="intro"></p>
+          <div id="experiment"></div>
+          <p class="task" id="task"></p>
+          <div id="pager"></div>
+        </article>
+        <section id="profile" aria-label="Read the water at the selected point">
+          <div class="plotTitle">
+            <h3>Surface profile</h3>
+            <span>Pick a point on the water to pause</span>
+          </div>
+          <canvas
+            id="trace"
+            aria-label="Water elevation along the selected image row, with mean water level dashed"
+          ></canvas>
+          <div class="metrics">
+            <div><span>Height</span><strong id="elevation">—</strong></div>
+            <div><span>Tilt</span><strong id="tilt">—</strong></div>
+            <div><span>Brightness</span><strong id="level">—</strong></div>
+            <div><span id="extraName">Fresnel</span><strong id="extra">—</strong></div>
+          </div>
+          <p id="legend"></p>
+        </section>
+      </div>
+      <section id="notes" aria-label="Technical explanation">
+        <div class="sectionRule"><span class="eyebrow" id="detailTitle"></span></div>
+        <div class="notesGrid" id="notesGrid"></div>
+        <details id="code">
+          <summary>
+            Inside the implementation <svg><use href="#down" /></svg>
+          </summary>
+          <div id="sources"></div>
+        </details>
+      </section>
+      <footer>
+        <p>
+          Read the profile from left to right along the dashed image row. It follows visible points, so
+          spacing on the screen can differ from spacing in metres. Brightness is a weighted RGB value before
+          lens effects. To flag a detail, pick a point and use <b>Copy setup</b> to share that frame.
+        </p>
+        <p id="viewInfo"></p>
+      </footer>
+    </main>
+    <script type="module" src="explainer.js"></script>
+  </body>
+</html>

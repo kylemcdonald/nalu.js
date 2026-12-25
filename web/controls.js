@@ -1,0 +1,208 @@
+const pct = (x) => Math.round(x * 100) + '%'
+const deg = (x) => +x.toFixed(1) + '°'
+const angle = (radians) => deg(Math.round((radians * 180) / Math.PI))
+const radiansPerTick = {
+  swellSpread: Math.PI / 180,
+  trainSpread: Math.PI / 180,
+  spread: Math.PI / 180,
+  rippleSpread: Math.PI / 180,
+  crossing: Math.PI / 360,
+}
+const waterSections = { swellOnly: 'Swells', waves: 'Surface waves', ripples: 'Ripples', capeDory: 'Cape Dory 27' }
+const meters = (x) => +x.toFixed(2) + ' m'
+export const focalMin = 330, focalMax = 2300
+export const fieldOfView = (focal) => ((2 * Math.atan(480 / focal) * 180) / Math.PI).toFixed(1) + '°'
+// A logarithmic scale gives the near end of the lens finer control.
+export const focusText = (x) => (x === 0 ? '∞' : x.toFixed(x < 10 ? 2 : 1) + ' m')
+export const focusTick = (x) =>
+  x === 0 ? 1000 : Math.min(999, Math.round((1000 * Math.log(x * 10)) / Math.log(3000)))
+export const focusDistance = (v) => (v === 1000 ? 0 : +(0.1 * 3000 ** (v / 1000)).toFixed(2))
+const fields = [
+  [
+    ['swellOnly', 'Swells only', 'switch'],
+    ['swell', 'Swell strength', 0, 0.082, 0.001, pctSlope],
+    ['wavelength', 'Swell length', 4, 40, 0.5, meters],
+    ['swellWidth', 'Length variation', 0.1, 0.6, 0.01, (x) => '×' + Math.exp(x).toFixed(2)],
+    ['swellSharp', 'Swell sharpness', 0, 1.5, 0.01, (x) => x.toFixed(2)],
+    ['swellHeading', 'Swell direction', -180, 180, 1, deg],
+    ['swellSpread', 'Swell spread', 0, 60, 1, angle],
+    ['waves', 'Surface waves', 0, 0.14, 0.001, pctSlope],
+    ['swellDrift', 'Swell transport', 0, 1.25, 0.01, pct],
+    ['peak', 'Dominant wavelength', 0.3, 5, 0.01, meters],
+    ['direction', 'Wave direction', -180, 180, 1, deg],
+    ['spread', 'Wave spread', 0, 138, 1, angle],
+    ['crossing', 'Crossing angle', 0, 180, 1, (x) => angle(2 * x)],
+    ['crestFocus', 'Crest focusing', 0, 1.5, 0.01, pct],
+    ['chop', 'Crest sharpness', 0, 2, 0.01, (x) => x.toFixed(2)],
+    ['trainSlope', 'Cross sea', 0, 0.06, 0.001, pctSlope],
+    ['trainLength', 'Cross sea length', 6, 60, 0.1, meters],
+    ['trainHeading', 'Cross sea direction', -180, 180, 1, deg],
+    ['trainSpread', 'Cross sea spread', 0, 65, 1, angle],
+    ['trainWidth', 'Length variation', 0.1, 0.8, 0.01, (x) => '×' + Math.exp(x).toFixed(2)],
+    ['ripples', 'Fine ripples', 0, 0.14, 0.001, pctSlope],
+    ['rippleLength', 'Ripple wavelength', 0.05, 0.6, 0.01, (x) => Math.round(x * 100) + ' cm'],
+    ['rippleSpread', 'Ripple spread', 17, 180, 1, angle],
+    ['rippleFocus', 'Ripple crest focusing', 0, 1.5, 0.01, pct],
+    ['rippleChop', 'Ripple sharpness', 0, 2, 0.01, (x) => x.toFixed(2)],
+    ['tail', 'Short-wave tail', 0, 0.2, 0.001, pctSlope],
+    ['tailTilt', 'Tail tilt', -1, 1.5, 0.01, (x) => x.toFixed(2)],
+    ['tailCut', 'Tail ends at', 0.01, 0.3, 0.005, (x) => Math.round(x * 100) + ' cm'],
+    ['capillaryStrength', 'Capillary waves', 0, 0.09, 0.001, pctSlope],
+    ['advection', 'Ripple drift', -0.5, 1, 0.01, pct],
+    ['rippleStrain', 'Ripple compression', 0, 3.2, 0.01, (x) => x.toFixed(2)],
+    ['capeDory', 'Show boat', 'switch'],
+    ['foam', 'Wake foam', 0, 2, 0.01, pct],
+    ['wakeWidth', 'Wake width', 0.5, 1.8, 0.01, pct],
+    ['wakeHeight', 'Bow wave', 0, 2, 0.01, pct],
+    ['breaking', 'Bow breaking', 0, 2, 0.01, pct],
+    ['immersion', 'Hull immersion', 0, 0.43, 0.005, (x) => Math.round(x * 100) + ' cm'],
+    ['heel', 'Sailing heel', -15, 20, 0.5, deg],
+  ],
+  null, // Sky controls are built by sky-panel.js.
+  [
+    ['focal', 'Field of view at 16∶9', focalMin, focalMax, 1, fieldOfView],
+    ['lensBlur', 'Lens softness', 0, 2, 0.01, pct],
+    ['aperture', 'Defocus', 0, 1.8, 0.01, pct],
+    ['focus', 'Focus distance', 0, 1000, 1, focusText],
+    ['blur', 'Motion blur', 0, 2, 0.01, (x) => Math.round(x * 180) + '°'],
+    ['vignette', 'Vignette', 0, 2, 0.01, pct],
+  ],
+  [
+    [
+      'view',
+      'Surface view',
+      ['Rendered', 'Normals', 'Height', 'Tilt', 'Compression', 'Fresnel', 'Mirrored share', 'Filter size'],
+    ],
+    ['range', 'Height scale', 0.05, 3, 0.01, (x) => '±' + meters(x)],
+    ['rate', 'Simulation speed', 0, 1, 0.01, (x) => x.toFixed(2) + '×'],
+  ],
+]
+const debugNotes = [
+  '',
+  'Surface normal. Red leans to the right and green away from the camera, both amplified four times. Blue is up.',
+  'Surface elevation from dark troughs to light crests over the height scale.',
+  'Angle of the surface from level, 0° dark to 20° light.',
+  'Horizontal compression of the wind waves. Light where the surface bunches at crests.',
+  'Reflectance of the surface toward the camera, 0 dark to 1 light.',
+  'Share of the light that is mirrored sky, 0 dark to 1 light. The rest comes from inside the water.',
+  'Width of the surface each pixel averages, 1 mm dark to 1 m light.',
+]
+function pctSlope(x) {
+  return (x * 100).toFixed(1) + '%'
+}
+export function fillBar(el) {
+  el.style.setProperty('--value', (100 * (el.value - el.min)) / (el.max - el.min) + '%')
+}
+export function updateRange(input, value, text) {
+  input.value = value
+  input.setAttribute('aria-valuetext', text)
+  input.closest('label').querySelector('output').value = text
+  fillBar(input)
+}
+export function buildOptions(container, tab, p, onChange, pickFocus) {
+  container.replaceChildren()
+  let section
+  const shortWaves = [], hull = []
+  function updateBands() {
+    for (const slider of shortWaves) slider.disabled = p.swellOnly
+    for (const slider of hull) slider.disabled = !p.capeDory
+  }
+  for (const [key, label, range, max, step, display] of fields[tab]) {
+    if (tab === 0 && waterSections[key]) {
+      section = waterSections[key]
+      const heading = document.createElement('h3')
+      heading.textContent = section
+      container.append(heading)
+    }
+    const list = Array.isArray(range)
+    const group = document.createElement('label')
+    const wrapper = document.createElement('span')
+    wrapper.className = 'row'
+    wrapper.textContent = label
+    const input = document.createElement(list ? 'select' : 'input')
+    input.id = 'opt-' + key
+    if (section === 'Surface waves' || section === 'Ripples') shortWaves.push(input)
+    if (section === 'Cape Dory 27' && key !== 'capeDory') hull.push(input)
+    if (key === 'swellSpread')
+      input.title = 'At 0° all swell components travel in exactly the same direction.'
+    if (key === 'swellWidth')
+      input.title = 'Multiply or divide the central length by this factor for one standard deviation.'
+    if (key === 'swellSharp') input.title = 'Narrows the crests of the swell and flattens its troughs.'
+    if (key === 'lensBlur')
+      input.title = 'Blurs the whole picture. 0% is the render as drawn, 100% applies the full lens filter.'
+    if (key === 'vignette') input.title = 'Darkening towards the corners. 100% uses the preset falloff.'
+    if (key === 'swellDrift')
+      input.title = 'How much the swell’s horizontal motion carries the shorter waves.'
+    if (key === 'trainSlope')
+      input.title = 'A second wave system crossing the primary swell. Set to zero to isolate the other waves.'
+    if (key === 'crossing') input.title = 'Angle between the two groups of wind waves.'
+    if (key === 'spread') input.title = 'Spread around each wind-wave direction. Shorter waves scatter more.'
+    if (key === 'rippleSpread') input.title = 'Spread of the ripples around the wave direction. At 180° they travel equally in all directions.'
+    group.append(wrapper)
+    if (range === 'switch') {
+      input.type = 'checkbox'
+      input.setAttribute('aria-label', label)
+      input.setAttribute('role', 'switch')
+      input.checked = p[key]
+      group.className = 'switchOption'
+      wrapper.append(input)
+      const hint = document.createElement('small')
+      hint.textContent =
+        key === 'swellOnly'
+          ? 'Hide waves and ripples. Set swell spread to 0° for parallel swells.'
+          : 'The hull rides these waves and leaves a wake behind it.'
+      group.append(hint)
+      input.onchange = () => {
+        p[key] = input.checked
+        updateBands()
+        onChange()
+      }
+      container.append(group)
+      continue
+    }
+    const val = document.createElement('output')
+    function show() {
+      if (!list) {
+        fillBar(input)
+        val.value = display(p[key])
+        input.setAttribute('aria-valuetext', val.value)
+      }
+      if (tab === 3 && key === 'view') {
+        note.textContent = debugNotes[p.view]
+        note.hidden = !p.view
+      }
+    }
+    const note = document.createElement('small')
+    if (tab === 3 && key === 'view') group.append(note)
+    if (list) {
+      range.forEach((text, i) => input.add(new Option(text, i)))
+      wrapper.append(input)
+    } else {
+      Object.assign(input, { type: 'range', min: range, max, step })
+      wrapper.append(val)
+      group.append(input)
+    }
+    if (key === 'focal') input.style.direction = 'rtl'
+    const scale = radiansPerTick[key] ?? 1
+    input.value = key === 'focus' ? focusTick(p[key]) : p[key] / scale
+    show()
+    input.oninput = () => {
+      p[key] = key === 'focus' ? focusDistance(+input.value) : +input.value * scale
+      show()
+      onChange()
+    }
+    if (key === 'focus') {
+      const pick = document.createElement('button')
+      pick.id = 'pickFocus'
+      pick.textContent = 'Pick focus'
+      pick.title = 'Select a point in the scene, or press G for the center'
+      pick.onclick = pickFocus
+      const control = document.createElement('div')
+      control.className = 'focusControl'
+      control.append(group, pick)
+      container.append(control)
+    } else container.append(group)
+  }
+  updateBands()
+  container.scrollTop = 0
+}

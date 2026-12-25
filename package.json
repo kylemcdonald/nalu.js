@@ -1,0 +1,13 @@
+{
+  "name": "nalu.js",
+  "version": "0.1.0",
+  "description": "Real-time WebGL 2 ocean, sky and hull interaction",
+  "type": "module",
+  "private": true,
+  "exports": "./web/lib/nalu.js",
+  "files": ["web/lib"],
+  "scripts": {
+    "start": "node serve.mjs",
+    "test": "node --test"
+  }
+}

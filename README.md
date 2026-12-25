@@ -1,0 +1,89 @@
+# nalu.js
+
+Nalu means wave or surf in Hawaiian. This library renders an open ocean and its sky in WebGL 2. The included **Ocean Water** demo adds a free camera and a Cape Dory 27 that responds to the waves.
+
+## Run Ocean Water
+
+Run `npm start` with Node.js 22 or later. Open port 8791 in a browser with hardware acceleration and floating-point WebGL render targets. Set `PORT` to change the port. The server listens on all interfaces. No build or dependency install is required. You can also serve `web/` as a static site.
+
+Choose **Daytime**, **Sunset**, **Cloudy** or **Sailing** with the scene buttons or keys 1–4. Each preset keeps its own edits until you reset it or reload the page. The same Water, Sky, Camera and Debug controls are available in each one.
+
+| Action | Control |
+| --- | --- |
+| Look around | Drag |
+| Zoom | Wheel, trackpad or pinch |
+| Fly horizontally | W A S D or slide two fingers |
+| Descend or climb | Q or E |
+| Fly faster | Hold Shift |
+| Set focus | Shift-click, or G for the center |
+| Pause the water while moving the camera | Space |
+| Controls, hide interface, fullscreen | R, H, F |
+
+Under **Sky → Location**, choose a place, date and local time to position the sun and stars. These settings change the light over the sea. The water itself comes from the preset. Open **Guide** for interactive cross sections and excerpts from the shaders that draw them.
+
+## Use the library
+
+Copy [web/lib](web/lib) into your static assets as a directory. Keep the shaders, workers, images and data alongside their modules. The package also exports the same entry point as `nalu.js`. If you bundle the JavaScript, make sure the asset URLs relative to the modules still resolve.
+
+```html
+<canvas id="ocean" width="1280" height="720"></canvas>
+<script type="module">
+  import { createOcean, createScene, setSky } from './lib/nalu.js'
+
+  const ocean = await createOcean(document.querySelector('#ocean'))
+  const scene = createScene('cloudy')
+  setSky(scene.sim, 'place', 'auckland')
+  setSky(scene.sim, 'hour', 16.5)
+  await ocean.prepare(scene)
+
+  const start = performance.now()
+  let frame
+  function draw(now) {
+    ocean.render((now - start) / 1000, scene)
+    frame = requestAnimationFrame(draw)
+  }
+  frame = requestAnimationFrame(draw)
+
+  function stop() {
+    cancelAnimationFrame(frame)
+    ocean.dispose()
+  }
+  window.addEventListener('pagehide', stop, { once: true })
+</script>
+```
+
+### Scene state
+
+- `createScene(name)` returns an independent, mutable scene. `sceneNames` lists the four keys. The default is `daytime`.
+- `scene.camera.pos` is [x, z] in metres. At zero yaw the eye looks along +z, with +x to the right. Height is in metres above mean sea level. Yaw and pitch are radians. A negative pitch looks down.
+- `scene.focal` is a focal length in pixels on a 960 × 540 reference sensor. The horizontal field of view at 16∶9 is `2 * Math.atan(480 / scene.focal)` radians.
+- `setWeather(scene, key)` loads a sky from `skyNames`. `setSky(scene.sim, key, value)` links `place`, `day` (1-based day of this year), `hour` (decimal local hours), `sunElevation` and `sunAzimuth` (degrees). Find place keys in `places`.
+- For water parameters and ranges see [controls.js](web/controls.js). Wave headings are in degrees and angular spreads in the scene object are radians. [spectrum.js](web/lib/spectrum.js) exposes the spectral coefficients, tile sizes and gravity-capillary dispersion relation.
+
+### Rendering
+
+`createOcean(canvas, options)` takes ownership of a canvas's WebGL context. You own the clock, inputs and animation loop. Importing the module installs no controls.
+
+| Method | Behavior |
+| --- | --- |
+| `await ocean.prepare(scene)` | Optionally precompute the wave spectrum and, if enabled, the wake. |
+| `ocean.render(seconds, scene, { width, height })` | Draw at an absolute time. Dimensions default to the canvas buffer. Returns the rendered camera pose, local water level, optional yacht pose and a `settling` flag. For a still image, redraw at the same time while settling. |
+| `ocean.focusAt(x, y)` | Measure distance in metres at normalized screen coordinates from the top left. Zero means infinity. Assign the result to `scene.focus`. |
+| `ocean.readSurface(buffer)` | Available with `{ geometry: true }`. Reads the last frame into a `Uint16Array(width * height * 4)` of half-float bits, bottom row first. Channels are height, x slope, z slope and water coverage. |
+| `ocean.dispose()` | Terminate workers and release GPU resources. |
+
+### Cape Dory example
+
+`createScene('sailing')` starts with the yacht enabled. Set `scene.capeDory = true` on any scene to try it. Its course is independent of the camera. Water-only scenes can run without allocating the hull and wake buffers.
+
+1. [scenes.js](web/lib/scenes.js) computes position, heading and speed from time. [dory.js](web/lib/dory.js) builds the geometry in metres.
+2. [bow.js](web/lib/bow.js) selects modes from the water spectrum and samples them at the hull's recent positions. [hull.glsl](web/lib/hull.glsl) computes the hull response.
+3. [wake-worker.js](web/lib/wake-worker.js) computes a steady wake from waterline slices. [wash.glsl](web/lib/wash.glsl) adds the bow's response to the moving sea. The renderer also draws shadows and reflections.
+
+## Development and credits
+
+`npm test` runs the library tests. `npm pack --dry-run` lists the runtime distribution. The demo, guide and tests stay outside the package.
+
+The four calibrations are exported by [nalu.js-analyzer](https://github.com/kylemcdonald/nalu.js-analyzer). The renderer runs independently of the recordings, Python and model weights.
+
+The Milky Way texture is derived from [NOIRLab/NSF/AURA/E. Slawik/M. Zamani](https://noirlab.edu/public/images/noirlab2430b/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Stars come from the Yale Bright Star Catalogue. The optional HDR demo uses [Three.js](web/three-hdr-license.md).
