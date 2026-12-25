@@ -671,18 +671,19 @@ body #stage.picking {
 #hud #help, #hud #touchHelp { pointer-events: none; animation: dismiss 7s both; }
 #skyFacing { font-size: 12px; line-height: 1.4; margin: 6px 0 0; color: #cdd8df; }
 #options .skyPart:has(input:disabled) { opacity: 0.7; }
-@media (max-width: 840px) {
+@media (max-width: 934px) {
+  .switch button { padding: 0 12px; }
   .tools button { width: 42px; padding: 0; }
   .tools span { display: none; }
 }
 @media (max-width: 680px) {
   :root { --pad: max(10px, env(safe-area-inset-left), env(safe-area-inset-right)); }
-  .switch { width: min(440px, calc(100% - 46px)); }
-  .switch button { flex: 1; padding: 0 3px; }
+  .switch { width: min(505px, calc(100% - 49px)); }
+  .switch button { flex: 1 1 auto; padding: 0 3px; }
   footer { gap: 4px; }
 }
-@media (max-width: 510px) {
+@media (max-width: 560px) {
   .switch svg { display: none; }
-  .switch button { font-size: clamp(11px, 3.4vw, 13px); }
+  .switch button { font-size: clamp(10px, 3vw, 13px); }
   #altitude { font-size: 11px; }
 }

@@ -1,5 +1,6 @@
 const icons = {
   cloud: '<path d="M6.5 19a5 5 0 0 1-1-9.9 7 7 0 0 1 13.6 1.7A4.2 4.2 0 0 1 18 19Z"/>',
+  motor: '<path d="M5 11h8l9-3-4 7H6zM5 13H2V9h3zM2 19q2-2 5 0t5 0 5 0 5 0"/>',
   sail: '<path d="M3 17h18l-3 4H7zM11 3v11H4zM14 5v9h6z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
   set: '<path d="M2 16h20M5 20h14M6 16a6 6 0 0 1 12 0M12 2v4m-8 1 2 2m12 0 2-2M2 12h1m18 0h1"/>',

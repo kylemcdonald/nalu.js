@@ -112,7 +112,7 @@ export function freeCamera(stage, onChange, zoom) {
   const lift = (e) => points.delete(e.pointerId)
   window.addEventListener('pointerup', lift)
   window.addEventListener('pointercancel', lift)
-  function advance(dt, focal) {
+  function advance(dt, focal, orbit = false) {
     if (!active) return
     active.focal = focal
     dt = Math.min(dt, 80)
@@ -140,8 +140,21 @@ export function freeCamera(stage, onChange, zoom) {
     if (!moved && !flying) rest()
     active.pos[0] += step[0]
     active.pos[1] += step[2]
+    const tilt = Math.max(-1.55, Math.min(orbit ? 0 : 1.55, active.pitch + pitch))
+    if (orbit && (yaw || pitch)) {
+      // The eye is an offset from the moving hull. Turn it about the
+      // gunwale with the lens, keeping the framing the user chose.
+      const [x, z] = active.pos
+      const right = x * c - z * s, ahead = x * s + z * c
+      const up = active.height - 0.4, delta = tilt - active.pitch
+      const along = ahead * Math.cos(delta) - up * Math.sin(delta)
+      active.height = 0.4 + up * Math.cos(delta) + ahead * Math.sin(delta)
+      const a = active.yaw + yaw
+      active.pos[0] = right * Math.cos(a) + along * Math.sin(a)
+      active.pos[1] = along * Math.cos(a) - right * Math.sin(a)
+    }
     active.yaw = (active.yaw + yaw) % (2 * Math.PI)
-    active.pitch = Math.max(-1.55, Math.min(1.55, active.pitch + pitch))
+    active.pitch = tilt
     active.height = Math.min(1400, active.height + step[1])
     // A wave that comes up under the camera lifts it.
     const floor = (active.water ?? 0.35) + LOWEST

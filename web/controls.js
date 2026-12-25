@@ -8,8 +8,9 @@ const radiansPerTick = {
   rippleSpread: Math.PI / 180,
   crossing: Math.PI / 360,
 }
-const waterSections = { swellOnly: 'Swells', waves: 'Surface waves', ripples: 'Ripples', capeDory: 'Cape Dory 27' }
+const waterSections = { swellOnly: 'Swells', waves: 'Surface waves', ripples: 'Ripples', capeDory: 'Cape Dory 27', motorBoat: 'Yamaha 23 · Enduro 40' }
 const meters = (x) => +x.toFixed(2) + ' m'
+export const knots = speed => (speed * 3600 / 1852).toFixed(1) + ' kn'
 export const focalMin = 330, focalMax = 2300
 export const fieldOfView = (focal) => ((2 * Math.atan(480 / focal) * 180) / Math.PI).toFixed(1) + '°'
 // A logarithmic scale gives the near end of the lens finer control.
@@ -17,6 +18,30 @@ export const focusText = (x) => (x === 0 ? '∞' : x.toFixed(x < 10 ? 2 : 1) + '
 export const focusTick = (x) =>
   x === 0 ? 1000 : Math.min(999, Math.round((1000 * Math.log(x * 10)) / Math.log(3000)))
 export const focusDistance = (v) => (v === 1000 ? 0 : +(0.1 * 3000 ** (v / 1000)).toFixed(2))
+const wakeFields = [
+  ['foam', 'Wake foam', 0, 2, 0.01, pct],
+  ['wakeWidth', 'Wake width', 0.5, 1.8, 0.01, pct],
+  ['wakeHeight', 'Wave height', 0, 2, 0.01, pct],
+  ['breaking', 'Breaking', 0, 2, 0.01, pct],
+  ['immersion', 'Hull immersion', 0, 0.43, 0.005, (x) => Math.round(x * 100) + ' cm'],
+]
+const yachtFields = [
+  ['capeDory', 'Show boat', 'switch'],
+  ...wakeFields,
+  ['heel', 'Sailing heel', -15, 20, 0.5, deg],
+]
+const motorFields = [
+  ['motorBoat', 'Show boat', 'switch'],
+  ['followBoat', 'Follow boat', 'switch'],
+  ['motorSpeed', 'Top speed', 0, 15, 0.1, knots],
+  ...wakeFields,
+]
+const hints = {
+  swellOnly: 'Hide waves and ripples. Set swell spread to 0° for parallel swells.',
+  motorBoat: 'The skiff slows into each turn and planes through the crossing.',
+  followBoat: 'Drag to orbit the boat. Turn off to fly freely over its wake.',
+  capeDory: 'The hull rides these waves and leaves a wake behind it.',
+}
 const fields = [
   [
     ['swellOnly', 'Swells only', 'switch'],
@@ -50,13 +75,6 @@ const fields = [
     ['capillaryStrength', 'Capillary waves', 0, 0.09, 0.001, pctSlope],
     ['advection', 'Ripple drift', -0.5, 1, 0.01, pct],
     ['rippleStrain', 'Ripple compression', 0, 3.2, 0.01, (x) => x.toFixed(2)],
-    ['capeDory', 'Show boat', 'switch'],
-    ['foam', 'Wake foam', 0, 2, 0.01, pct],
-    ['wakeWidth', 'Wake width', 0.5, 1.8, 0.01, pct],
-    ['wakeHeight', 'Bow wave', 0, 2, 0.01, pct],
-    ['breaking', 'Bow breaking', 0, 2, 0.01, pct],
-    ['immersion', 'Hull immersion', 0, 0.43, 0.005, (x) => Math.round(x * 100) + ' cm'],
-    ['heel', 'Sailing heel', -15, 20, 0.5, deg],
   ],
   null, // Sky controls are built by sky-panel.js.
   [
@@ -99,15 +117,19 @@ export function updateRange(input, value, text) {
   input.closest('label').querySelector('output').value = text
   fillBar(input)
 }
-export function buildOptions(container, tab, p, onChange, pickFocus) {
+export function buildOptions(container, tab, p, onChange, pickFocus, changeSpeed) {
   container.replaceChildren()
   let section
   const shortWaves = [], hull = []
+  const motor = p.name === 'speedboat'
+  const ship = motor ? 'motorBoat' : 'capeDory'
+  let rows = fields[tab]
+  if (tab === 0) rows = motor ? [...motorFields, ...rows] : [...rows, ...yachtFields]
   function updateBands() {
     for (const slider of shortWaves) slider.disabled = p.swellOnly
-    for (const slider of hull) slider.disabled = !p.capeDory
+    for (const slider of hull) slider.disabled = !p[ship]
   }
-  for (const [key, label, range, max, step, display] of fields[tab]) {
+  for (const [key, label, range, max, step, display] of rows) {
     if (tab === 0 && waterSections[key]) {
       section = waterSections[key]
       const heading = document.createElement('h3')
@@ -122,7 +144,7 @@ export function buildOptions(container, tab, p, onChange, pickFocus) {
     const input = document.createElement(list ? 'select' : 'input')
     input.id = 'opt-' + key
     if (section === 'Surface waves' || section === 'Ripples') shortWaves.push(input)
-    if (section === 'Cape Dory 27' && key !== 'capeDory') hull.push(input)
+    if (section === waterSections[ship] && key !== ship) hull.push(input)
     if (key === 'swellSpread')
       input.title = 'At 0° all swell components travel in exactly the same direction.'
     if (key === 'swellWidth')
@@ -147,15 +169,12 @@ export function buildOptions(container, tab, p, onChange, pickFocus) {
       group.className = 'switchOption'
       wrapper.append(input)
       const hint = document.createElement('small')
-      hint.textContent =
-        key === 'swellOnly'
-          ? 'Hide waves and ripples. Set swell spread to 0° for parallel swells.'
-          : 'The hull rides these waves and leaves a wake behind it.'
+      hint.textContent = hints[key]
       group.append(hint)
       input.onchange = () => {
         p[key] = input.checked
         updateBands()
-        onChange()
+        onChange(key)
       }
       container.append(group)
       continue
@@ -187,7 +206,8 @@ export function buildOptions(container, tab, p, onChange, pickFocus) {
     input.value = key === 'focus' ? focusTick(p[key]) : p[key] / scale
     show()
     input.oninput = () => {
-      p[key] = key === 'focus' ? focusDistance(+input.value) : +input.value * scale
+      if (key === 'motorSpeed') changeSpeed(+input.value)
+      else p[key] = key === 'focus' ? focusDistance(+input.value) : +input.value * scale
       show()
       onChange()
     }

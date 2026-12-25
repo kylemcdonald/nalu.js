@@ -1,5 +1,5 @@
-import { createOcean, createScene, sceneNames, compass } from './lib/nalu.js'
-import { buildOptions, fieldOfView, focalMax, focalMin, focusText, updateRange } from './controls.js'
+import { createOcean, createScene, sceneNames, compass, speedboatAt, setMotorSpeed } from './lib/nalu.js'
+import { buildOptions, fieldOfView, focalMax, focalMin, focusText, knots, updateRange } from './controls.js'
 import { buildSky, buildRecording } from './sky-panel.js'
 import { freeCamera } from './free.js'
 import { frameTimer } from './frame-timer.js'
@@ -13,6 +13,12 @@ const quality = $('quality'), frameTiming = $('frameTiming')
 const query = new URLSearchParams(location.search)
 const requested = query.get('shot')?.toLowerCase()
 const states = new Map(sceneNames.map((name) => [name, createScene(name)]))
+// Keep the whole hull in the initial view on a portrait phone, including
+// broadside turns. Once the user zooms, leave their lens alone.
+const boatFocal = states.get('speedboat').focal
+const fitBoat = () => Math.max(focalMin, boatFocal * Math.min(1, innerWidth / innerHeight))
+let fitted = fitBoat()
+states.get('speedboat').focal = fitted
 let scene = states.get(requested) ?? states.get('daytime')
 let tab = 0, ocean, timing, zoomTimeout, markTimeout
 let time = 0, last = 0, dirty = true, paused = query.has('paused')
@@ -34,15 +40,20 @@ function updateUrl() {
 }
 function selectScene(name, reset = false) {
   endPick()
-  if (reset) states.set(name, createScene(name))
+  if (reset) {
+    states.set(name, createScene(name))
+    if (name === 'speedboat') states.get(name).focal = fitted
+  }
   scene = states.get(name)
   flight.start(scene.camera, scene.focal)
   time = last = 0
+  scene.throttle.length = 0
+  cameraHint()
   $('fovReadout').hidden = true
   for (const el of scenes) el.setAttribute('aria-pressed', el.dataset.scene === name)
   if (!panel.hidden) showPanel(true)
   invalidate()
-  if (scene.capeDory) ocean?.prepare(scene).then(invalidate).catch(console.error)
+  if (scene.capeDory || scene.motorBoat) ocean?.prepare(scene).then(invalidate).catch(console.error)
 }
 for (const button of scenes) button.onclick = () => {
   selectScene(button.dataset.scene)
@@ -96,6 +107,27 @@ function focusOn(x, y) {
   invalidate()
 }
 
+function cameraHint() {
+  const action = scene.motorBoat && scene.followBoat ? 'orbit' : 'look'
+  $('help').firstElementChild.textContent = 'Drag to ' + action + ' · Scroll to zoom'
+  $('touchHelp').textContent = 'Drag to ' + action + ' · Pinch to zoom · Slide two fingers to move'
+}
+
+function changeOption(key) {
+  if (key === 'followBoat' || (key === 'motorBoat' && scene.followBoat)) {
+    if (scene.followBoat && scene.motorBoat) {
+      // Reacquire the boat from a free camera, even if it has gone out of sight.
+      scene.camera = createScene('speedboat').camera
+    } else {
+      const at = speedboatAt(time, scene)
+      scene.camera.pos = scene.camera.pos.map((x, i) => x + at[i])
+    }
+    flight.start(scene.camera, scene.focal)
+    cameraHint()
+  }
+  invalidate()
+}
+
 function showPanel(show) {
   endPick()
   panel.hidden = !show
@@ -113,7 +145,8 @@ function showPanel(show) {
       invalidate()
     })
   } else {
-    buildOptions(options, tab, tab === 3 ? debug : scene, invalidate, pickFocus)
+    buildOptions(options, tab, tab === 3 ? debug : scene, changeOption, pickFocus,
+      (speed) => setMotorSpeed(scene, time, speed))
     if (tab === 2) buildRecording(options, scene, invalidate)
     if (tab === 3) {
       options.prepend(frameTiming)
@@ -180,14 +213,23 @@ document.onkeydown = (e) => {
     action()
   }
 }
-window.onresize = invalidate
+window.onresize = () => {
+  const motor = states.get('speedboat')
+  if (motor.focal === fitted) {
+    motor.focal = fitBoat()
+    if (scene === motor && !panel.hidden && tab === 2)
+      updateRange($('opt-focal'), motor.focal, fieldOfView(motor.focal))
+  }
+  fitted = fitBoat()
+  invalidate()
+}
 document.onvisibilitychange = () => { last = 0 }
 
 function tick(now) {
   timing?.poll()
   const dt = last ? now - last : 0
   last = now
-  flight.advance(dt, scene.focal)
+  flight.advance(dt, scene.focal, scene.motorBoat && scene.followBoat)
   if (!paused && debug.rate) {
     time += dt * 0.001 * debug.rate
     if (dt > 0 && dt < 500 && !+quality.value) {
@@ -212,7 +254,8 @@ function tick(now) {
     if (timed) timing.end()
     scene.camera.water = pose.water
     $('altitude').textContent = (pose.height - pose.water).toFixed(1) + ' m above water · ' +
-      compass(pose.spin * 180 / Math.PI - pose.north)
+      compass(pose.spin * 180 / Math.PI - pose.north) +
+      (scene.motorBoat ? ' · ' + knots(pose.yacht[3]) : '')
     dirty = pose.settling
     $('loading').hidden = true
   }
@@ -226,7 +269,7 @@ async function init() {
     showPanel(true)
   }
   ocean = await createOcean($('sea'))
-  if (scene.capeDory) await ocean.prepare(scene)
+  if (scene.capeDory || scene.motorBoat) await ocean.prepare(scene)
   requestAnimationFrame(tick)
 }
 $('sea').onwebglcontextlost = (e) => {
