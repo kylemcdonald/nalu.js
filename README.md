@@ -1,12 +1,14 @@
 # nalu.js
 
-Nalu means wave or surf in Hawaiian. This library renders an open ocean and its sky in WebGL 2. The included **Ocean Water** demo adds a free camera and a Cape Dory 27 that responds to the waves.
+Nalu means wave or surf in Hawaiian. This library renders an open ocean and its sky in WebGL 2. The included **Ocean Water** demo adds a free camera, a Cape Dory 27 and a Yamaha 23 ft skiff with an Enduro 40 outboard.
 
 ## Run Ocean Water
 
 Run `npm start` with Node.js 22 or later. Open port 8791 in a browser with hardware acceleration and floating-point WebGL render targets. Set `PORT` to change the port. The server listens on all interfaces. No build or dependency install is required. You can also serve `web/` as a static site.
 
-Choose **Daytime**, **Sunset**, **Cloudy** or **Sailing** with the scene buttons or keys 1–4. Each preset keeps its own edits until you reset it or reload the page. The same Water, Sky, Camera and Debug controls are available in each one.
+Choose **Daytime**, **Sunset**, **Cloudy**, **Sailing** or **Speedboat** with the scene buttons or keys 1–5. Each preset keeps its own settings until you reset it or reload the page.
+
+In **Speedboat**, drag to orbit the skiff. Open **Controls → Water** to change its top speed in knots, adjust the wake or turn off **Follow boat** to watch from a fixed position. Try setting the speed to zero as the skiff leaves a turn. The rings continue to spread and the foam breaks up. Press **Space** to pause and inspect the wake from another angle.
 
 | Action | Control |
 | --- | --- |
@@ -54,8 +56,8 @@ Copy [web/lib](web/lib) into your static assets as a directory. Keep the shaders
 
 ### Scene state
 
-- `createScene(name)` returns an independent, mutable scene. `sceneNames` lists the four keys. The default is `daytime`.
-- `scene.camera.pos` is [x, z] in metres. At zero yaw the eye looks along +z, with +x to the right. Height is in metres above mean sea level. Yaw and pitch are radians. A negative pitch looks down.
+- `createScene(name)` returns an independent, mutable scene. `sceneNames` lists the five keys. The default is `daytime`.
+- `scene.camera.pos` is [x, z] in metres. With `scene.followBoat` enabled, it is an offset from the boat along the world axes. At zero yaw the eye looks along +z, with +x to the right. Height is in metres above mean sea level. Yaw and pitch are radians. A negative pitch looks down.
 - `scene.focal` is a focal length in pixels on a 960 × 540 reference sensor. The horizontal field of view at 16∶9 is `2 * Math.atan(480 / scene.focal)` radians.
 - `setWeather(scene, key)` loads a sky from `skyNames`. `setSky(scene.sim, key, value)` links `place`, `day` (1-based day of this year), `hour` (decimal local hours), `sunElevation` and `sunAzimuth` (degrees). Find place keys in `places`.
 - For water parameters and ranges see [controls.js](web/controls.js). Wave headings are in degrees and angular spreads in the scene object are radians. [spectrum.js](web/lib/spectrum.js) exposes the spectral coefficients, tile sizes and gravity-capillary dispersion relation.
@@ -67,7 +69,7 @@ Copy [web/lib](web/lib) into your static assets as a directory. Keep the shaders
 | Method | Behavior |
 | --- | --- |
 | `await ocean.prepare(scene)` | Optionally precompute the wave spectrum and, if enabled, the wake. |
-| `ocean.render(seconds, scene, { width, height })` | Draw at an absolute time. Dimensions default to the canvas buffer. Returns the rendered camera pose, local water level, optional yacht pose and a `settling` flag. For a still image, redraw at the same time while settling. |
+| `ocean.render(seconds, scene, { width, height })` | Draw at an absolute time. Dimensions default to the canvas buffer. Returns the rendered camera pose, local water level, `yacht` (either vessel's pose, or null) and a `settling` flag. For a still image, redraw at the same time while settling. |
 | `ocean.focusAt(x, y)` | Measure distance in metres at normalized screen coordinates from the top left. Zero means infinity. Assign the result to `scene.focus`. |
 | `ocean.readSurface(buffer)` | Available with `{ geometry: true }`. Reads the last frame into a `Uint16Array(width * height * 4)` of half-float bits, bottom row first. Channels are height, x slope, z slope and water coverage. |
 | `ocean.dispose()` | Terminate workers and release GPU resources. |
@@ -83,6 +85,24 @@ The sea is a mesh of about a million small triangles, and its shader is expensiv
 1. [scenes.js](web/lib/scenes.js) computes position, heading and speed from time. [dory.js](web/lib/dory.js) builds the geometry in metres.
 2. [bow.js](web/lib/bow.js) selects modes from the water spectrum and samples them at the hull's recent positions. [hull.glsl](web/lib/hull.glsl) computes the hull response.
 3. [wake-worker.js](web/lib/wake-worker.js) computes a steady wake from waterline slices. [wash.glsl](web/lib/wash.glsl) adds the bow's response to the moving sea. The renderer also draws shadows and reflections.
+
+### Speedboat example
+
+```js
+import { createScene, setMotorSpeed, speedboatAt } from './lib/nalu.js'
+
+const scene = createScene('speedboat')
+scene.motorSpeed = 11.5         // peak speed in m/s
+setMotorSpeed(scene, 6, 0)     // stop at six seconds
+setMotorSpeed(scene, 10, 9)    // accelerate again at ten
+const [x, z, heading, speed] = speedboatAt(8, scene)
+```
+
+The skiff runs a figure eight, slowing into the bends and reaching full speed at the crossing. Heading is in radians from +z and speed is in metres per second. Set `motorSpeed` before playback. During playback, call `setMotorSpeed(scene, seconds, speed)` to preserve the path already traveled. Changing speed at an earlier time replaces subsequent changes. To use the skiff on another sea, enable `scene.motorBoat`. It takes precedence over `capeDory`.
+
+[yamaha.js](web/lib/yamaha.js) builds the open hull, molded liner, transom and swiveling motor in metres. The hull length is 23 ft. The remaining dimensions are estimates from photographs.
+
+[planing.js](web/lib/planing.js) reconstructs the last twelve seconds of the course on a grid fixed to the sea. [packets.glsl](web/lib/packets.glsl) sends waves out from the bow and stern and spreads the propeller wash. Their heights add where they cross. [crossing.glsl](web/lib/crossing.glsl) samples older waves under the hull to adjust its lift, pitch and roll. The wake remains visible in the height and normal views with `foam` set to zero. This is a real-time visual approximation.
 
 ## Development and credits
 
