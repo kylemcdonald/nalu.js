@@ -33,17 +33,19 @@ export const doryWake = pressureSources(contours[0][0])
 export const skiffWake = pressureSources(skiffSlices(), -3.83)
 
 // Leave the grid fixed in the water around the centre of each course.
-// Store signed elevation, air, recrossable waves and fresh turbulence.
+// Accumulate elevation, rising bubbles, older waves and floating foam.
 const size = 1024
 export const wakeSpan = 128
 
-export function hullWaves(gl, map, target, program, draw, mipmap) {
+export function hullWaves(gl, map, target, layers, program, draw) {
   const packets = program('rollers', 'packets')
   const contact = program('contact')
   const crossing = program('crossing')
   const pose = target(1, 1, [map(1, 1)])
   const patch = target(size, size, [map(size, size)])
-  const result = target(size, size, [map(size, size, gl.RGBA16F, true)])
+  // Layer 0 carries the geometry and layer 1 the two bubble populations.
+  // Keep them in one array to stay within WebGL 2's fragment sampler limit.
+  const result = layers(size, size, 2, gl.RGBA16F, true)
   const wakeStep = [wakeSpan / size, wakeSpan / size]
   // Each fixed tick contributes
   // two pairs of divergent waves, two transverse waves, two sheets of
@@ -58,7 +60,8 @@ export function hullWaves(gl, map, target, program, draw, mipmap) {
     gl.disable(gl.BLEND)
     draw(crossing, pose, { wavePatch: patch.tex })
     draw(contact, result, { wavePatch: patch.tex, wakeStep })
-    mipmap(result.tex)
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, result.tex)
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY)
     return { wakeMap: result.tex, hullPose: pose.tex }
   }
 }

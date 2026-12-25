@@ -205,7 +205,7 @@ vec3 encodeAs(vec3 x,float response){
   return pow(max(x,vec3(0.)),vec3(1./2.2));
 }
 vec3 encode(vec3 x){return encodeAs(x,response);}
-// Boat paint and foam were matched as code values at the flight's usual
+// Boat paint and spray were matched as code values at the flight's usual
 // exposure, `paintStop` times the one the sea is rendered at.
 uniform float paintStop;
 vec3 toPaint(vec3 c){return paintStop==1.?c:encode(decode(c)*paintStop);}

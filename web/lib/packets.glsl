@@ -1,8 +1,8 @@
 // Integrate moving sources in the water's frame. Every time sample on
-// either course excites both divergent and transverse gravity waves.
+// the course excites both divergent and transverse gravity waves.
 out vec2 offset;
 flat out vec4 energy; // height, air, age, half width
-flat out vec2 phase;  // transverse wavenumber and group travel
+flat out vec2 phase;  // front speed and decay, or transverse wavenumber and travel
 flat out int source;
 void main(){
   int strip=gl_InstanceID/9,lane=gl_InstanceID%9;
@@ -36,7 +36,10 @@ void main(){
     float velocity=bow?dot(e.velocity.zw,vec2(.58,.42)):dot(e.velocity.xy,vec2(.78,.22));
     float lift=drive*load*(bow?.178:.204)*smoothstep(0.,.17,age);
     h=lift*exp(-.145*age)-.071*velocity*exp(-1.6*age);
-    air=drive*load*(bow?1.52:.96)*exp(-age*(bow?.73:.59));
+    // Keep the initial strength. The wake at every point swept by this
+    // front depends on its strength when it reached that point.
+    air=drive*load*(bow?1.52:.96);
+    phase=vec2(c,bow?.73:.59);
   }else if(source==2){
     // Deep water: k=g/U², group velocity U/2. The two signed ends
     // interfere according to the waterline length and speed at emission.
@@ -60,7 +63,7 @@ void main(){
     // More of the deep hull shears past the water. A broad, low energy
     // sheet persists after the fresh white lip has collapsed.
     float shear=sqrt(waterline.z/beam)*speed/(speed+.72);
-    air=shear*(1.32+1.1*e.hit.x)*(.86+1.08*exp(-age*1.34))*exp(-age*(.11+.21*drive));
+    air=shear*(1.32+1.1*e.hit.x)*(.86+1.08*exp(-age*1.34));
   }else{
     // The stern leaves a turbulent core. The outboard adds momentum
     // along the shaft axis and entrains extra air in this same core.
@@ -71,7 +74,7 @@ void main(){
     spread=.59+.23*age;
     h=(.052*drive+.046*thrust)*exp(-1.21*age);
     float drag=drive*sqrt(waterline.z/beam);
-    air=(1.57*drag+1.68*thrust)*exp(-.56*age)+.35*thrust*exp(-.19*age);
+    air=(1.57*drag+1.68*thrust)*exp(-.28*age)+.35*thrust;
   }
   // Normalize along a crest by distance travelled and drain the last
   // seconds of history smoothly, including after a change of throttle.
@@ -80,6 +83,9 @@ void main(){
   energy=vec4(weight*h*wakeHeight,weight*air*breaking,age,width);
   vec2 corner=vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.;
   offset=vec2((source<2?4.7:2.45)*width,2.55)*corner;
+  // Cover the full path back to the original contact point. The wave
+  // travels on, the film deposited on the sea has its own lifetime.
+  if(source<2&&corner.x<0.)offset.x=min(offset.x,-phase.x*age-.35);
   vec2 q=origin+normal*offset.x+vec2(-normal.y,normal.x)*offset.y*spread;
   gl_Position=vec4(2.*wakeUV(e.pos+turn(e.angle)*q)-1.,0.,1.);
 }

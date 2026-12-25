@@ -206,12 +206,14 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     }
   }
   // One array texture, every layer drawn at once.
-  function layers(w, h, n, format) {
+  function layers(w, h, n, format, mip = false) {
     const tex = gpu.create('Texture'), t = gl.TEXTURE_2D_ARRAY
     gl.bindTexture(t, tex)
-    gl.texParameteri(t, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-    gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-    gl.texStorage3D(t, 1, format, w, h, n)
+    gl.texParameteri(t, gl.TEXTURE_MAG_FILTER, mip ? gl.LINEAR : gl.NEAREST)
+    gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST)
+    gl.texParameteri(t, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(t, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.texStorage3D(t, mip ? 1 + Math.floor(Math.log2(Math.max(w, h))) : 1, format, w, h, n)
     const fb = gpu.create('Framebuffer')
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
     const attached = Array.from({ length: n }, (_, i) => gl.COLOR_ATTACHMENT0 + i)
@@ -292,12 +294,13 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
   const trainMap = map(N, N, gl.RGBA16F, true, true)
   const longMaps = [0, 1, 2, 3].map(() => map(N, N, gl.RGBA16F, true, true))
   const longField = target(N, N, longMaps)
+  const emptyWake = layers(1, 1, 2, gl.RGBA8).tex
   // Water-only users never allocate hull meshes, shadow maps, soundings or wake buffers.
   let vessel
   function boatResources(motor) {
     vessel ??= {
       history: bowHistory(gl, map, target, program, draw),
-      waves: hullWaves(gl, map, target, program, draw, mipmap),
+      waves: hullWaves(gl, map, target, layers, program, draw),
       spray: program('drops', 'spray'),
       shadeMap: target(1024, 1024, [], 'texture'),
       mirror: target(896, 512, [map(896, 512, gl.RGBA8, true)], true),
@@ -463,7 +466,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       bowState: noiseMap,
       hullPose: noiseMap,
       skiffShape: noiseMap,
-      wakeMap: noiseMap,
+      wakeMap: emptyWake,
       wakeGrid: [0, p.motorBoat ? 0 : 48, wakeSpan],
       ...(p.motorBoat ? skiffWake : doryWake),
       yacht, boatEnabled, course,

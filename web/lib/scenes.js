@@ -33,7 +33,7 @@ function preset(name) {
     swellOnly: false, drift: 0,
     trainSlope: 0, trainHeading: -73, trainLength: 12.9, trainSpread: 0.54, trainWidth: 0.39,
     capeDory: name === 'sailing', motorBoat: false, motorSpeed: 11.5, throttle: [], followBoat: false,
-    heel: 6, immersion: 0.235, foam: 1.06,
+    heel: 6, immersion: 0.235, foam: 1.06, foamLifetime: 3.2,
     wakeWidth: 1, wakeHeight: 1, wakeTurbulence: 1, breaking: 0.82,
     exposure: 1, glow: 1, blur: 0, lensBlur: 0, vignette: 1, displayHlg: 0,
     debugView: 0, debugRange: 0.25,

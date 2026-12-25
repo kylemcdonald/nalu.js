@@ -38,15 +38,15 @@ vec3 skyIrradiance(){
 vec3 directLight(){
   return sunShown();
 }
-uniform sampler2D wakeMap;
+uniform sampler2DArray wakeMap;
 uniform vec3 wakeGrid; // world centre and span in metres
 vec2 wakeUV(vec2 pos){return (pos-wakeGrid.xy)/wakeGrid.z+.5;}
-vec4 wakeField(vec2 pos,float cell){
+vec4 wakeField(vec2 pos,float cell,float layer){
   vec2 uv=wakeUV(pos);
   float edge=max(abs(uv.x-.5),abs(uv.y-.5));
   if(edge>=.494)return vec4(0.);
   float mip=log2(max(1.,cell*float(textureSize(wakeMap,0).x)/wakeGrid.z));
-  return (1.-smoothstep(.45,.494,edge))*textureLod(wakeMap,uv,mip);
+  return (1.-smoothstep(.45,.494,edge))*textureLod(wakeMap,vec3(uv,layer),mip);
 }
 // Analytic value-noise gradient. Each octave has a fixed size in metres,
 // independent of camera distance, mesh density or orientation of the hull.
@@ -67,7 +67,7 @@ vec3 lumps(vec2 pos,float frequency,float angle,vec2 driftRate,float footprint){
 // The mesh, camera and normal read the same choppy water between the
 // 12.5 cm wake texels. Retain sub-cell slopes as the mesh recedes.
 vec4 wakeSurface(vec2 pos,float cell){
-  vec4 wave=wakeField(pos,cell);
+  vec4 wave=wakeField(pos,cell,0.);
   if(wave.w>.001&&cell<.15&&wakeTurbulence>0.){
     float lift=wakeHeight*wakeTurbulence*(1.-exp(-wave.w));
     vec2 flow=.13*vec2(noise(1.25*pos+.36*clock),noise(turn(-.78)*pos*1.74-.51*clock));

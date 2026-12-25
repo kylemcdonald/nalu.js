@@ -61,7 +61,7 @@ uniform sampler2D simLow;
 uniform bool aboveClouds;
 vec3 bodyLight(){return bodyColor*clamp(simCamera(seaLight())*simBody,0.,8.);}
 float bodyShade=1.; // light that enters this face of a wave, against a level sea
-vec3 optical(vec3 v,vec3 n,vec2 variance,out float mirrored){ // variance along the line of sight, and across
+vec3 optical(vec3 v,vec3 n,vec2 variance,vec3 body,out float mirrored){ // variance along the line of sight, and across
   // Radiance of a patch of waves smaller than the pixel. The patch has a
   // mean slope and a Gaussian spread of slopes. Integrate over the spread
   // along the line of sight, where the reflected elevation changes fastest,
@@ -79,7 +79,7 @@ vec3 optical(vec3 v,vec3 n,vec2 variance,out float mirrored){ // variance along 
   // The dome packs more texels per degree around the horizon. Average
   // over that wider footprint when a whole field of facets fits a pixel.
   blur+=1.48*smoothstep(35.,105.,length(view));
-  vec3 sum=vec3(0.),sky0=vec3(0.),body=bodyLight()*bodyShade;
+  vec3 sum=vec3(0.),sky0=vec3(0.);
   float total=0.;
   mirrored=0.;
   float steep=smoothstep(.35,.6,-v.y);
@@ -438,7 +438,7 @@ void shade(){
   // geometric slope readback and light the wake with their own normal.
   Froth froth=clearWater;
   if(boatEnabled){
-    froth=aeration(view.xz+boat,footprint);
+    froth=aeration(view.xz+boat,turn(swellAngle)*swellPos,footprint);
     slope+=froth.slope;
     n=normalize(vec3(slope.x,1.,slope.y));
     r=reflect(v,n);
@@ -482,8 +482,8 @@ void shade(){
   vec2 spread=vec2(dot(moment,sight*sight),dot(moment,sight.yx*sight.yx))+.5*baseRoughness2;
   // Unresolved bubbles broaden the sky reflection and extinguish the
   // narrow water glint under a whitecap before the lens spreads it.
-  spread+=.029*roughAir;
-  variance+=.029*roughAir;
+  spread+=.011*roughAir;
+  variance+=.011*roughAir;
   if(skim>0.&&sunH>0.){
     // A face turned to the sun takes in more light than one turned away. Where the eye looks
     // toward the sun through a crest, light comes out of it that went in behind.
@@ -494,17 +494,20 @@ void shade(){
     float through=crest*sq(sat(dot(normalize(vec3(v.x,-.15,v.z)),normalize(vec3(s.x,.15,s.z)))))*sat(length(slope)*2.5);
     bodyShade=mix(1.,1.-direct+direct*lean+1.6*direct*through,skim*exp(-range/40.));
   }
+  // Backscatter from entrained air passes through the same refracting
+  // interface as the body of the sea, under the reflected sky.
+  vec3 body=bodyLight()*bodyShade;
+  if(froth.air>0.)body=mix(body,bubbleLight()*vec3(.063,.183,.176),froth.air);
   float mirrored;
-  vec3 lit=optical(v,n,spread,mirrored);
-  vec3 sparkle=vec3(0.);
+  vec3 lit=optical(v,n,spread,body,mirrored);
   float sunSpot=0.;
   if(sunNow().g>0.){
     // Occlusion narrows the distribution of facets that can reflect
     // the sun once the wind sea is smaller than a pixel.
-    sparkle=(1.-froth.cover)*sunlit(v,n,variance*(1.-.53*(1.-drawn)));
-    lit+=sparkle;
-    sunSpot=max(0.,dot(lit,LUMA)-1.); // light the picture cannot hold: bloom.glsl spreads it
+    lit+=sunlit(v,n,variance*(1.-.53*(1.-drawn)));
   }
+  if(boatEnabled)lit=churn(lit,view+vec3(boat.x,height,boat.y),froth,n,r);
+  if(sunNow().g>0.)sunSpot=max(0.,dot(lit,LUMA)-1.);
   float thick=1.-exp(-range*.0016*fogReach);
   // The horizon shows what air scatters for each angle from the sun. A ray
   // that looks down takes the light of the bearing with its own angle.
@@ -519,8 +522,6 @@ void shade(){
   lit=mix(lit,air,thick);
   if(aboveClouds){vec4 low=textureLod(simLow,gl_FragCoord.xy/size,0.);lit=lit*low.a+simCamera(low.rgb);}
   vec3 col=255.*encode(lit);
-  if(boatEnabled)
-    col=255.*fromPaint(churn(255.*toPaint(col/255.),view+vec3(boat.x,height,boat.y),froth,n,r)/255.);
   if(edge<1.)col=mix(255.*sky(a,0.,0.),col,edge);
   frag=vec4(max(col/255.,vec3(0)),min(SPOT,sunSpot));
   if(debugView>0.){
