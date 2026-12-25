@@ -13,9 +13,17 @@ vec3 orient(vec3 p,float trim,float list){
   return p;
 }
 void main(){
-  vec3 motion=texelFetch(bowState,ivec2(0,0),0).xyz;
+  vec4 motion=texelFetch(hullPose,ivec2(0,0),0);
   float heave=motion.x,trim=motion.y,list=motion.z;
-  vec3 p=position;
+  vec3 p=position,n=normal;
+  pigment=material;
+  if(pigment.w>=16.){
+    pigment.w-=16.;
+    mat2 steering=turn(clamp(-.5*motion.w,-.46,.46));
+    vec2 pivot=vec2(0.,-3.67);
+    p.xz=pivot+steering*(p.xz-pivot);
+    n.xz=steering*n.xz;
+  }
   if(material.w==2.){
     float flap=.022*sin(p.y*4.1-clock*4.6+p.z)*sin(clock*1.4+p.y);
     p.x+=flap*smoothstep(.3,1.5,abs(p.z-.7));
@@ -23,8 +31,7 @@ void main(){
   local=p;
 
   pWorld=orient(p,trim,list)+vec3(yacht.x,heave,yacht.y);
-  normalWorld=orient(normal,trim,list);
-  pigment=material;
+  normalWorld=orient(n,trim,list);
   vec3 pos=pWorld;
   if(mirrorBoat>1.5){gl_Position=vec4(solarProject(pWorld),1.);return;}
   if(mirrorBoat>.5)pos.y=-pos.y;

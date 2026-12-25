@@ -1,5 +1,5 @@
 uniform vec4 yacht,trail;
-uniform sampler2D hullMirror,bowState,yachtDepth;
+uniform sampler2D hullMirror,bowState,hullPose,yachtDepth;
 uniform float foam,wakeWidth,wakeHeight,heel,immersion,breaking;
 // Four pressure stations on each side of the waterline.
 vec2 stationAt(int side,int station){
@@ -67,8 +67,10 @@ vec4 wakeAt(vec2 q,float cell){
 }
 vec4 motorWake(vec2 pos,float cell){
   vec2 uv=pos/wakeSize.xy+.5;
-  if(any(greaterThan(abs(uv-.5),vec2(.498))))return vec4(0.);
-  return textureLod(wakeMap,uv,max(0.,log2(cell*float(textureSize(wakeMap,0).x)/wakeSize.x)));
+  float edge=max(abs(uv.x-.5),abs(uv.y-.5));
+  if(edge>=.494)return vec4(0.);
+  float mip=log2(max(1.,cell*float(textureSize(wakeMap,0).x)/wakeSize.x));
+  return (1.-smoothstep(.45,.494,edge))*textureLod(wakeMap,uv,mip);
 }
 vec3 wakeSurface(vec2 pos,float cell){
   if(motorBoat)return motorWake(pos,cell).xyz;
@@ -86,12 +88,15 @@ vec3 foamFromHull(vec3 col,vec2 pos,vec2 q,float footprint,vec3 n,float sunlit){
     // A previous pass can be ahead of us, or crossing under us. Anchor the
     // eddies to the water even while the boat changes heading.
     if(motorWake(pos,max(footprint,.41)).a<.001)return col;
-    swirl=fbm(p*.83+vec2(.09,-.13)*clock);
-    micro=fbm(p*4.9+.135*clock+1.92*swirl);
-    vec2 eddy=vec2(swirl+.42*micro,fbm(p*1.184-.127*clock)-.33*micro);
-    density=foam*motorWake(pos+.97*eddy,footprint).a;
-    density*=max(.12,1.+1.05*swirl+1.29*micro);
-    fresh=.86*smoothstep(.22,2.06,density);
+    vec2 v=turn(.76)*p;
+    vec2 eddy=vec2(fbm(.83*v+.113*clock),fbm(turn(-1.31)*v*1.08-.091*clock));
+    vec2 carried=v+1.16*eddy;
+    swirl=fbm(carried*1.96+vec2(.09,-.13)*clock);
+    micro=fbm(carried*6.2+.135*clock+1.18*swirl);
+    density=foam*motorWake(pos+.87*eddy+.19*vec2(swirl,micro),footprint).a;
+    density*=max(.12,.83+1.61*swirl+1.09*micro);
+    fresh=.8*smoothstep(.22,2.06,density);
+    p=carried;
   }else{
     float bow=wakeSize.z-8.4,aft=max(0.,bow-q.y),age=aft/max(.4,yacht.w);
     p+=vec2(.07,.112)*age;
@@ -121,10 +126,13 @@ vec3 foamFromHull(vec3 col,vec2 pos,vec2 q,float footprint,vec3 n,float sunlit){
   float diffuse=max(0.,dot(n,sun()));
   vec3 light=skyLight*(.74+.26*n.y)+directLight()*(.711+.289*sunlit)*(.24+.76*diffuse);
   vec3 irradiance=sqrt(max(vec3(0.),light));
-  vec3 white=vec3(216,217,218)*mix(irradiance,sqrt(max(vec3(0.),skyLight+directLight()*.36)),.23)*(1.+.21*swirl+.146*micro+.128*flecks);
+  vec3 white=(motorBoat?vec3(224,225,210):vec3(216,217,218))*mix(irradiance,sqrt(max(vec3(0.),skyLight+directLight()*.36)),.23)*(1.+.21*swirl+.146*micro+.128*flecks);
   // Bubbles still under water scatter light back through it.
   vec3 aerated=vec3(88,147,172)*irradiance;
-  col=mix(col,aerated,.22*smoothstep(.02,.7,density));
+  if(motorBoat){
+    col=mix(col,vec3(104,165,166)*irradiance,.44*smoothstep(.025,.88,density));
+    spray*=.95;
+  }else col=mix(col,aerated,.22*smoothstep(.02,.7,density));
   return mix(col,white,sat(spray));
 }
 vec3 churn(vec3 col,vec3 surfacePoint,float footprint,vec3 n,vec3 reflected){

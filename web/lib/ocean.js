@@ -52,8 +52,12 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     'coc',
     'wake',
     'wash',
+    'emission',
+    'spray',
+    'drops',
     'packets',
     'rollers',
+    'crossing',
     'contact',
     'sailing',
     'soundings',
@@ -80,6 +84,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     'in vec2 uv; uniform sampler2D source; out vec4 frag; void main(){frag=texture(source,uv);}'
   src.far = full.replace('0.,1.);', '1.,1.);')
   src.common += '\n' + src.wake
+  src.packets = src.emission + src.packets
+  src.spray = src.emission + src.spray
   src.mesh = src.heave + src.mesh
   src.ground = src.heave + src.ground
   function program(frag, vert = '', flags = []) {
@@ -295,6 +301,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     }
     if (motor) {
       if (!vessel.yamaha) {
+        vessel.spray = program('drops', 'spray')
         vessel.openSea = program('sea', 'sea', [provoking, 'OPEN_HULL'])
         vessel.yamaha = uploadBoat(gl, gpu, yamaha23())
         vessel.planing = planingWaves(gl, map, target, program, draw, mipmap)
@@ -565,6 +572,22 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       mipmap(longMaps[1])
     }
     maps.forEach(mipmap)
+    const view = scene
+    let hull
+    if (params.boatEnabled) {
+      const { computeWake, mirror } = boatResources(p.motorBoat)
+      hull = p.motorBoat ? vessel.yamaha : vessel.dory
+      if (p.motorBoat) params.decals = vessel.decals
+      params.hullMirror = mirror.tex
+      stage?.('Hull motion')
+      Object.assign(params, computeWake(t, primary, params.course))
+      stage?.('Hull waves')
+      if (p.motorBoat) Object.assign(params, vessel.planing())
+      else {
+        params.hullPose = params.bowState
+        params.wakeMap = vessel.wakes.update(params.bowState)
+      }
+    }
     // Waves reach no higher than this, so from further up it does not matter where they stand.
     const low = !inspect && params.height < 14
     if (low) {
@@ -576,17 +599,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     params.skim = low ? Math.min(1, Math.max(0, (9 - params.clearance) / 4)) : 0
     // Never under water, whatever the caller asked for.
     if (low) params.height = Math.max(params.height, under + 0.12)
-    const view = scene
-    let hull
-    if (params.boatEnabled) {
-      const { computeWake, sailing, shadeMap, mirror } = boatResources(p.motorBoat)
-      hull = p.motorBoat ? vessel.yamaha : vessel.dory
-      if (p.motorBoat) params.decals = vessel.decals
-      params.hullMirror = mirror.tex
-      stage?.('Hull motion')
-      Object.assign(params, computeWake(t, primary, params.course))
-      stage?.('Hull waves')
-      params.wakeMap = p.motorBoat ? vessel.planing() : vessel.wakes.update(params.bowState)
+    if (hull) {
+      const { sailing, shadeMap, mirror } = vessel
       gl.enable(gl.DEPTH_TEST)
       stage?.('Boat shadows')
       gl.bindFramebuffer(gl.FRAMEBUFFER, shadeMap.fb)
@@ -613,7 +627,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     gl.clearBufferuiv(gl.COLOR, 0, [0, 0, 0, 0])
     gl.clear(gl.DEPTH_BUFFER_BIT)
     gl.enable(gl.DEPTH_TEST)
-    draw(p.motorBoat ? vessel.openSea : sea, triangles, { corners: corners.tex }, { strips: grid[1], count: 2 * (grid[0] + 1) })
+    const surfaceShader = p.motorBoat && !params.debugView ? vessel.openSea : sea
+    draw(surfaceShader, triangles, { corners: corners.tex }, { strips: grid[1], count: 2 * (grid[0] + 1) })
     if (!inspect) {
       // Only where no wave hides the sky.
       stage?.('Sky background')
@@ -637,6 +652,15 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       stage?.('Boat geometry')
       gl.enable(gl.DEPTH_TEST)
       draw(vessel.sailing, scene, {}, hull)
+      if (p.motorBoat && p.foam > 0 && p.breaking > 0) {
+        stage?.('Spray')
+        gl.depthMask(false)
+        gl.enable(gl.BLEND)
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
+        draw(vessel.spray, scene, {}, { strips: 6500, count: 4 })
+        gl.disable(gl.BLEND)
+        gl.depthMask(true)
+      }
       gl.disable(gl.DEPTH_TEST)
     }
     // Glints and the sun itself, spread through the lens.
@@ -740,7 +764,10 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
   }
   async function prepare(p) {
     if (gpu.disposed) throw Error('Ocean disposed')
-    await Promise.all([prepareSea(p), p.motorBoat ? boatResources(true) : p.capeDory && boatResources(false).wakes.prepare()])
+    const sea = prepareSea(p)
+    if (p.motorBoat) boatResources(true)
+    else if (p.capeDory) await boatResources(false).wakes.prepare()
+    await sea
   }
   return { gl, render, prepare, focusAt, dispose, ...(inspect && { readSection }), ...(geometry && { readSurface }) }
 }

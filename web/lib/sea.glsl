@@ -16,7 +16,7 @@ void main(){
 #ifdef OPEN_HULL
   // Invert the rigid transform in sailing.glsl. Interpolating in this
   // frame also cuts triangles whose vertices are all outside the skiff.
-  vec3 motion=texelFetch(bowState,ivec2(0,0),0).xyz;
+  vec3 motion=texelFetch(hullPose,ivec2(0,0),0).xyz;
   local=v+vec3(boat.x-yacht.x,height-motion.x,boat.y-yacht.y);
   local.xz=turn(-yacht.z)*local.xz;
   local.yz=turn(-motion.y)*local.yz;

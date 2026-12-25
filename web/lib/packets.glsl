@@ -1,7 +1,6 @@
 // Reconstruct short sections of the two diverging wave trains and the wash.
 // Each packet starts in the boat's frame at emission, then travels in the
 // water's frame. This lets a new turn run right across an older wave.
-uniform sampler2D voyage;
 out vec2 offset;
 flat out vec4 energy; // height, foam, age and spreading width
 flat out int source;
@@ -11,16 +10,9 @@ void main(){
   float side=lane%2==0?-1.:1.;
   float time=(float(strip)+.5)/3.; // units of a hull sample
   float age=time/12.;
-  int i=int(time);
-  vec4 a=texelFetch(voyage,ivec2(i,0),0);
-  vec4 b=texelFetch(voyage,ivec2(i+1,0),0);
-  vec2 pos=mix(a.xy,b.xy,fract(time));
-  float speed=length(b.xy-a.xy)*12.;
-  float angle=a.z+atan(sin(b.z-a.z),cos(b.z-a.z))*fract(time);
-  vec2 uv=vec2((time+.5)/float(textureSize(bowState,0).x),.125);
-  float yawRate=textureLod(bowState,uv,0.).w;
-  vec4 impact=textureLod(bowState,uv+vec2(0.,.25),0.);
-  vec2 hit=side<0.?impact.rb:impact.ga;
+  Emission e=emitted(age,side);
+  float speed=e.speed,yawRate=e.motion.w;
+  vec2 hit=e.hit;
   float drive=smoothstep(.25,5.8,speed);
   float planing=smoothstep(2.,9.,speed);
   vec2 origin,normal;
@@ -29,7 +21,7 @@ void main(){
   if(source<2){
     bool bow=source==0;
     // The forward end of the wetted chine retreats as the bow rises.
-    origin=bow?vec2(side*.66,1.64-.96*planing+.54*hit.x):vec2(side*.72,-3.26);
+    origin=bow?vec2(side*.66,chineStart(e)):vec2(side*.72,-3.26);
     // A front moving at c crosses the track at the speed of its source.
     // Include the sideways velocity of each end as the boat comes about.
     float c=(bow?2.06:1.62)*wakeWidth;
@@ -43,7 +35,7 @@ void main(){
     air=load*(bow?1.68:1.14)*exp(-age*(bow?.73:.59));
   }else{
     // Momentum of the propeller jet decays quickly in the surrounding sea.
-    origin=vec2(yawRate*1.1,-3.83);
+    origin=vec2(yawRate*1.1*(1.-exp(-age*3.)),-3.83);
     origin.y-=1.75*planing*(1.-exp(-age*1.8));
     normal=vec2(1.,0.);
     width=wakeWidth*(.395+.58*sqrt(age)+.077*age);
@@ -58,5 +50,5 @@ void main(){
   vec2 corner=vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.;
   offset=vec2((source==2?2.4:4.7)*width,2.55)*corner;
   vec2 q=origin+normal*offset.x+vec2(-normal.y,normal.x)*offset.y*spread;
-  gl_Position=vec4((pos+turn(angle)*q)*2./wakeSize.xy,0.,1.);
+  gl_Position=vec4((e.pos+turn(e.angle)*q)*2./wakeSize.xy,0.,1.);
 }

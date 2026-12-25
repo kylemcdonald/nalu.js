@@ -50,6 +50,13 @@ void main(){
     if(decal.a<.45)discard;
     albedo=decal.rgb;
     rough=.28;
+  }else if(finish==13){
+    // Satin glass inside the open skiff, dark at the feet of the frames.
+    float rib=abs(fract((local.z+.29)/1.02+.5)-.5);
+    float cove=(1.-smoothstep(.055,.17,rib))*(1.-smoothstep(.04,.18,local.y));
+    albedo*=1.-.17*cove+.037*stain;
+    rough=.48;
+    bumpH+=.0006*grain;
   }else if(finish==0||finish==5){
     // A clear coat over aged GRP. The wet band follows the actual sea.
     rough=mix(.272+.034*stain,.125,wet);

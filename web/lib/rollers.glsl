@@ -1,7 +1,7 @@
 in vec2 offset;
 flat in vec4 energy;
 flat in int source;
-out vec2 frag;
+out vec4 frag;
 void main(){
   float d=offset.x/energy.w,age=energy.z;
   float h,air;
@@ -15,5 +15,6 @@ void main(){
     h=crest-.64*bell((d+1.71)*.92)+.31*bell(d+3.36);
     air=bell((d+.12)/1.21)+.15*bell(d+2.53);
   }
-  frag=vec2(h,air)*energy.xy*bell(offset.y);
+  vec2 wave=vec2(h,air)*energy.xy*bell(offset.y);
+  frag=vec4(wave,wave.x*smoothstep(.8,1.6,age),0.);
 }

@@ -19,10 +19,10 @@ function preset(name) {
     const day = preset('daytime')
     return {
       ...day, name, motorBoat: true, followBoat: true,
-      camera: { pos: [-1.2, -13.6], yaw: 0, pitch: -0.424, height: 7.2 },
-      focal: 700, focus: 15, lensBlur: 0.62, swell: 0.021, wavelength: 18, swellSharp: 0.53,
+      camera: { pos: [-0.72, -14.1], yaw: 0, pitch: -0.43, height: 7.8 },
+      focal: 672, focus: 16, lensBlur: 0.62, swell: 0.021, wavelength: 18, swellSharp: 0.53,
       waves: 0.085, peak: 2.16, tail: 0.059, drift: 0.08,
-      bodyColor: [0.0009, 0.016, 0.022], breaking: 1, foam: 1,
+      bodyColor: [0.00125, 0.018, 0.0175], breaking: 1, foam: 1,
       sim: { ...day.sim, sunAzimuth: 136, sunElevation: 49 },
     }
   }

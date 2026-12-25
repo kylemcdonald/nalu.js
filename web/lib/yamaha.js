@@ -4,10 +4,10 @@ import { boatMesh } from './boat-mesh.js'
 // Length is specified, the other dimensions are estimates from the photos.
 const end = 23 * 0.3048 / 2
 const white = [0.96, 0.958, 0.924, 5], orange = [1, 0.57, 0.049, 5],
-  liner = [0.61, 0.666, 0.75, 5], rubber = [0.061, 0.057, 0.062, 4],
+  liner = [0.625, 0.672, 0.734, 13], rubber = [0.061, 0.057, 0.062, 4],
   alloy = [0.78, 0.79, 0.8, 7], ply = [0.72, 0.556, 0.353, 1],
   graphite = [0.305, 0.337, 0.381, 5], black = [0.087, 0.098, 0.123, 5]
-const { sin, cos, PI, abs, max, sqrt } = Math
+const { sin, cos, PI, max, sqrt } = Math
 const mix = (a, b, t) => a + (b - a) * t
 const badge = (row) => (u, v) => [u, (row + v) / 4, 0, 12]
 
@@ -19,13 +19,38 @@ export function yamahaBadges() {
   function print(text, x, y, size, color, width) {
     ctx.fillStyle = color
     ctx.font = '900 ' + size + 'px sans-serif'
-    ctx.fillText(text, x, y, width)
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.scale(width / ctx.measureText(text).width, 1)
+    ctx.fillText(text, 0, 0)
+    ctx.restore()
   }
   ctx.fillStyle = '#f7f7ef'
   ctx.fillRect(0, 0, 1024, 128)
   print('23', 42, 107, 116, '#be1424', 180)
   print('YAMAHA', 310, 107, 120, '#be1424', 664)
-  print('YAMAHA', 46, 236, 118, 'white', 932)
+  print('YAMAHA', 164, 236, 118, 'white', 819)
+  ctx.save()
+  ctx.translate(92, 191)
+  ctx.scale(1.18, 1)
+  ctx.strokeStyle = 'white'
+  ctx.lineWidth = 7
+  ctx.beginPath()
+  ctx.arc(0, 0, 48, 0, 2 * PI)
+  ctx.stroke()
+  for (let i = 0; i < 3; i++) {
+    ctx.rotate(2 * PI / 3)
+    ctx.beginPath()
+    ctx.moveTo(-10, -36)
+    ctx.lineTo(-10, -10)
+    ctx.lineTo(0, 0)
+    ctx.lineTo(10, -10)
+    ctx.lineTo(10, -36)
+    ctx.moveTo(0, 0)
+    ctx.lineTo(0, 38)
+    ctx.stroke()
+  }
+  ctx.restore()
   ctx.fillStyle = '#c71921'
   ctx.beginPath()
   ctx.moveTo(0, 342)
@@ -40,7 +65,7 @@ export function yamahaBadges() {
 
 export function yamaha23() {
   const mesh = boatMesh()
-  const { surface, box, globe, tube } = mesh
+  const { surface, box, globe, tube, lerp } = mesh
   // A long nearly parallel run aft, a hard chine and finer V forward.
   // Sample the rounded ends more densely with a cosine spacing.
   function section(z) {
@@ -77,7 +102,6 @@ export function yamaha23() {
       const [x, y] = panels[i][0](a)
       return [s * x, y, z]
     }
-    const { lerp } = mesh
     for (let i = 1; i < panels.length; i++) {
       surface(80, 1, (u, v) => {
         const z = along(u), a = section(z)
@@ -124,7 +148,7 @@ export function yamaha23() {
     const { w, floor } = section(z)
     const rib = (u, v) => {
       const t = u * 2 - 1
-      return [0.868 * w * t, floor + v * (0.183 + 0.192 * t ** 6), z]
+      return [(0.807 + 0.071 * v) * w * t, floor + v * (0.183 + 0.192 * t ** 6), z]
     }
     for (const s of [-1, 1]) {
       surface(24, 2, (u, v) => {
@@ -151,15 +175,25 @@ export function yamaha23() {
   // Raised forward locker with a recessed pull, and the towing eye below the stem.
   surface(32, 4, (u, v) => {
     const z = end - (end - 2.52) * (1 - u) ** 2
-    return [(2 * v - 1) * section(z).w * 0.89, 0.41 + 0.074 * u, z]
+    return [(2 * v - 1) * section(z).w * 0.89, 0.41 + 0.15 * u, z]
   }, liner)
-  box([0, 0.226, 2.53], [0.979, 0.371, 0.046], liner)
+  surface(8, 2, (u, v) => [(2 * u - 1) * 0.545, mix(0.125, 0.41, v), 2.52], liner)
   globe([0, 0.32, 2.502], [0.053, 0.02, 0.006], rubber)
   surface(20, 8, (u, v) => {
     const r = 0.05 + 0.01 * cos(v * PI * 2)
     return [0.01 * sin(v * PI * 2), 0.54 + r * sin(u * PI * 2), end + r * cos(u * PI * 2)]
   }, alloy)
+  for (const s of [-1, 1]) {
+    box([s * 0.097, 0.414, -end - 0.1], [0.058, 0.28, 0.174], black)
+    box([s * 0.097, 0.586, -end + 0.024], [0.06, 0.053, 0.231], graphite)
+    tube([s * 0.097, 0.586, -end + 0.11], [s * 0.097, 0.459, -end + 0.154], 0.026, black)
+    tube([s * 0.097, 0.466, -end + 0.126], [s * 0.097, 0.466, -end + 0.205], 0.012, alloy)
+  }
+  // The outboard swivels on the bracket. Mark its vertices in the finish
+  // channel so the shadow, reflection and colour passes steer together.
+  const start = mesh.verts.length
   enduro(mesh)
+  for (let i = start + 9; i < mesh.verts.length; i += 10) mesh.verts[i] += 16
   return mesh
 }
 
@@ -190,21 +224,26 @@ function enduro({ surface, box, globe, tube }) {
     [0.953, 0, 0, -0.061],
   ]
   const panel = (i, a, t) => shell(rows[i].slice(0, 4).map((v, j) => mix(v, rows[i + 1][j], t)), a)
-  for (let i = 0; i < rows.length - 1; i++)
+  for (let i = 0; i < 11; i++)
     surface(48, 1, (u, v) => panel(i, u * PI * 2, v), rows[i + 1][4] ?? graphite)
+  // The cowling rolls over into the flat top without a hard lighting seam.
+  surface(48, 16, (u, v) => {
+    const section = rows[11].map((a, i) => {
+      const b = rows[12][i], c = rows[13][i], d = rows[14][i], e = rows[15][i]
+      const t = 1 - v
+      return a * t ** 4 + 4 * b * t ** 3 * v + 6 * c * t * t * v * v + 4 * d * t * v ** 3 + e * v ** 4
+    })
+    return shell(section, u * PI * 2)
+  }, graphite)
   for (const s of [-1, 1]) {
     for (const row of [1, 2]) {
       surface(22, 1, (u, v) => {
         const a = (s === 1 ? 0 : PI) + (u - 0.5) * (row === 1 ? 0.915 : 1.56)
         const p = panel(10, a, (row === 1 ? 0.926 : 0.495) - 0.415 * v)
-        p[0] += s * 0.002
+        p[0] += s * 0.0025
         return p
       }, badge(row))
     }
-    box([s * 0.097, 0.414, -end - 0.1], [0.058, 0.28, 0.174], black)
-    box([s * 0.097, 0.586, -end + 0.024], [0.06, 0.053, 0.231], graphite)
-    tube([s * 0.097, 0.586, -end + 0.11], [s * 0.097, 0.459, -end + 0.154], 0.026, black)
-    tube([s * 0.097, 0.466, -end + 0.126], [s * 0.097, 0.466, -end + 0.205], 0.012, alloy)
   }
   surface(10, 1, (u, v) => {
     const p = panel(10, PI * (1.5 + 0.25 * (u - 0.5)), 0.887 - 0.31 * v)
