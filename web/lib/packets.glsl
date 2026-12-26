@@ -2,8 +2,10 @@
 // the course excites both divergent and transverse gravity waves.
 out vec2 offset;
 flat out vec4 energy; // height, air, age, half width
-flat out vec2 phase;  // front speed and decay, or transverse wavenumber and travel
+flat out vec2 phase;  // front speed and decay, transverse wavenumber and travel, or room ahead
 flat out int source;
+flat out float share;    // of this sample in the sum along its crest
+out vec2 place;          // on the water, in metres
 void main(){
   int strip=gl_InstanceID/9,lane=gl_InstanceID%9;
   source=lane/2; // bow, stern, transverse pair, flank foam, centre wash
@@ -38,7 +40,7 @@ void main(){
     float load=bow?impact:1.+.18*side*e.motion.w;
     width=mix(.175,bow?.29:.34,drive)+(.037+.052*drive)*age;
     float velocity=bow?dot(e.velocity.zw,vec2(.58,.42)):dot(e.velocity.xy,vec2(.78,.22));
-    float lift=drive*load*(bow?.178:.204)*smoothstep(0.,.11,age);
+    float lift=drive*load*(bow?.235:.255)*smoothstep(0.,.11,age);
     h=lift*exp(-.145*age)-.071*velocity*exp(-1.6*age);
     // Keep the initial strength. The wake at every point swept by this
     // front depends on its strength when it reached that point.
@@ -67,6 +69,11 @@ void main(){
     // More of the deep hull shears past the water. A broad, low energy
     // sheet persists after the fresh white lip has collapsed.
     float shear=sqrt(waterline.z/beam)*speed/(speed+.72);
+    // Keep this sheet behind the bow wave. On a straight course the
+    // front passes this far outside the sheet's own centre line.
+    float forward=clamp(driftSpeed/max(speed,.25),0.,.82);
+    phase.x=mix(pressure.z,.86*beam,drive)+driftSpeed*age*inversesqrt(1.-forward*forward)-flank;
+    phase.y=side; // outward is along +x or -x
     air=shear*(1.32+1.1*e.hit.x)*(.86+1.08*exp(-age*1.34));
   }else{
     // The stern leaves a turbulent core. The outboard adds momentum
@@ -84,6 +91,7 @@ void main(){
   // seconds of history smoothly, including after a change of throttle.
   float interval=min(age,1./historyRate);
   float weight=speed*interval*.56419/spread*(1.-smoothstep(8.,12.,age));
+  share=weight;
   energy=vec4(weight*h*wakeHeight,weight*air*breaking,age,width);
   vec2 corner=vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.;
   offset=vec2((source<2?4.7:2.45)*width,2.55)*corner;
@@ -91,5 +99,6 @@ void main(){
   // travels on, the film deposited on the sea has its own lifetime.
   if(source<2&&corner.x<0.)offset.x=min(offset.x,-phase.x*age-.35);
   vec2 q=origin+normal*offset.x+vec2(-normal.y,normal.x)*offset.y*spread;
-  gl_Position=vec4(2.*wakeUV(e.pos+turn(e.angle)*q)-1.,0.,1.);
+  place=e.pos+turn(e.angle)*q;
+  gl_Position=vec4(2.*wakeUV(place)-1.,0.,1.);
 }

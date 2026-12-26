@@ -7,7 +7,9 @@ struct Froth{
 const Froth clearWater=Froth(vec2(0.),0.,0.,1.);
 
 Froth aeration(vec2 pos,vec2 parcel,float footprint){
-  if(foam<=0.||length(wakeField(pos,max(footprint,.55),1.).xy)<.001)return clearWater;
+  if(foam<=0.)return clearWater;
+  float reach=max(footprint,.55);
+  if(wakeField(pos,reach,0.).w+wakeField(pos,reach,1.).y<.001)return clearWater;
   // Parcel coordinates ride the orbital motion of the sea. Shear the
   // residue slowly in this frame while the white lip moves through it.
   vec2 v=turn(.76)*parcel;
@@ -17,15 +19,19 @@ Froth aeration(vec2 pos,vec2 parcel,float footprint){
   float micro=fbm(p*6.2+.075*clock+1.18*swirl,8.*footprint);
   vec2 drift=.68*eddy+.13*vec2(swirl,micro);
   vec4 film=wakeField(parcel+drift,footprint,1.);
-  float lip=foam*wakeField(pos+.52*drift,footprint,1.).x;
-  float residue=foam*film.y;
-  float depth=(lip+.71*residue)*max(.05,.86+1.56*swirl+1.08*micro);
+  // The lip and the face move with the wave. Tie both to its crest and
+  // lift old foam off the face, whichever wave or hull it came from.
+  vec2 crest=pos+.16*drift;
+  float lip=foam*wakeField(crest,footprint,0.).w;
+  float face=wakeField(crest,footprint,1.).x;
+  float residue=foam*film.y*(1.-.94*face);
+  float depth=(lip+.58*residue)*max(.05,.86+1.56*swirl+1.08*micro);
   if(depth<.002)return clearWater;
 
   // A blue-green cloud of suspended bubbles shows through open water.
   // Much less of the old air still reaches the surface as white foam.
   float air=1.-exp(-1.46*depth);
-  float strength=depth*(lip+.34*residue)/max(.001,lip+.71*residue);
+  float strength=depth*(lip+.34*residue)/max(.001,lip+.58*residue);
   vec2 local=parcel+.18*eddy+.031*vec2(swirl,micro);
   vec3 coarse=lumps(local,11.7,.38,vec2(.47,-.31),footprint);
   vec3 fine=lumps(local,29.3,-.95,vec2(-.81,.67),footprint);

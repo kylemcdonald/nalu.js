@@ -45,10 +45,10 @@ export function hullWaves(gl, map, target, layers, program, draw) {
   const contact = program('contact')
   const crossing = program('crossing')
   const pose = target(1, 1, [map(1, 1)])
-  const patchAt = n => target(n, n, [map(n, n)])
+  const patchAt = n => target(n, n, [map(n, n), map(n, n, gl.RG16F)])
   const patch = patchAt(size), fine = patchAt(fineSize)
   // Pack the two squares side by side to stay within the WebGL 2 sampler
-  // limit. Both carry geometry and fresh air, then the two bubble populations.
+  // limit. Both carry geometry and fresh air, then clean faces and film.
   const result = layers(size + fineSize, size, 2, gl.RGBA16F, true)
   // Each fixed tick contributes two pairs of divergent waves, two
   // transverse waves, two sheets of air and the wash down the middle.
@@ -57,12 +57,13 @@ export function hullWaves(gl, map, target, layers, program, draw) {
     const grid = { wakeGrid, wakeStep: wakeGrid[2] / patch.w }
     gl.bindFramebuffer(gl.FRAMEBUFFER, patch.fb)
     gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0])
+    gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0])
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE)
     draw(packets, patch, grid, emissions)
     gl.disable(gl.BLEND)
     const dest = { fb: result.fb, x, w: patch.w, h: patch.h }
-    draw(contact, dest, { ...grid, wavePatch: patch.tex })
+    draw(contact, dest, { ...grid, wavePatch: patch.tex, facePatch: patch.maps[1] })
   }
   return fineGrid => {
     accumulate(patch, wakeGrid, 0)
