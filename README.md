@@ -76,6 +76,27 @@ Copy [web/lib](web/lib) into your static assets as a directory. Keep the shaders
 | `ocean.readSurface(buffer)` | Available with `{ geometry: true }`. Reads the last frame into a `Uint16Array(width * height * 4)` of half-float bits, bottom row first. Channels are height, x slope, z slope and water coverage. |
 | `ocean.dispose()` | Terminate workers and release GPU resources. |
 
+### Compositing with terrain
+
+Pass `{ width, height, target: { fb } }` to `render` to draw into your own complete WebGL framebuffer at those dimensions. The canvas size stays unchanged. Use the same context for both renderers. Restore the framebuffer, viewport, texture bindings and depth state your next pass needs. The caller owns the output framebuffer and any supplied maps.
+
+Set `scene.separateClouds = true` to use fixed exposure and composite clouds after drawing terrain. Reflections still include the clouds. The returned frame also exposes these textures, owned by nalu and valid until the next draw.
+
+| Field | Contents |
+| --- | --- |
+| `air`, `response` | Clear sky radiance and the three rows of the camera colour matrix. |
+| `clouds` | Premultiplied linear radiance in RGB, remaining **transmission** in A. Composite as `clouds.rgb + clouds.a * background` before the lens response. |
+| `shadow`, `shadowOrigin` | Sunward optical depth at the cloud base over 160 km, centred at the returned [x, z] in km. |
+| `ice` | Wind-aligned ice texture for a separate high layer. |
+| `deck` | Optional 2048² overhead view. RGBA stores the opacity in each quarter of the low cloud layer from bottom to top. |
+| `projection` | Overhead opacity in R and opacity times relative visible height in G. Both mip chains are filtered after integrating each column. |
+
+Enable the two overhead textures with a positive `scene.sim.deckSpan` in km and low clouds enabled. They cover a square centred on the sky origin at `frame.deckTime`, in seconds on the sky clock. Move them with the low wind for `scene.simStart + seconds - frame.deckTime`. Setting `scene.sim.cloudEpoch = scene.simStart` freezes the large shapes for repeatable seeks. Wind and fine detail continue moving. Set `scene.seek = true` for a camera cut, then clear it. For a curved world, supply `scene.camera.zenith` in the sky frame and `scene.camera.lift` in metres above the tangent plane in addition to height above sea level.
+
+An optional `scene.cloudMoisture = { texture, span, revision }` controls local coverage, shadows and the overhead view. Supply a normalized 2D texture on this context, with the origin at its centre, U increasing along +X and V along +Z. The square spans `span` km. Red 128/255 is neutral. Darker areas erode clouds and brighter areas retain more of each cell. Increment `revision` after an in-place change. With a cloud epoch, the guide moves with the wind from that time. Set `scene.sim.lowStreets = 1` to vary patch orientations and bend bands of dry air.
+
+To exercise the optional WebGL test, start the demo and run `npm test` with `NALU_BROWSER_URL` set to the demo root. It uses Playwright with Chromium. Set `PLAYWRIGHT_PATH` to an installed module entry point if needed.
+
 ### How a frame is drawn
 
 The sea is a mesh of about a million small triangles, and its shader is expensive. To shade each pixel only once, [mesh.glsl](web/lib/mesh.glsl) works out the corners into a texture, [sea.glsl](web/lib/sea.glsl) draws the number of the triangle each pixel shows, and [water.glsl](web/lib/water.glsl) then shades the picture in a single pass. Drawing and shading together would run the shader several times per pixel, because GPUs shade whole 2×2 blocks for every triangle.

@@ -80,6 +80,9 @@ vec3 sheetGlow(){ // mean radiance of its lower side
 // --- low clouds: how much water is at a point ---
 const float CELLS=16.; // convection cells across one tile of cloudscape
 uniform highp sampler3D modelMap,sdfMap,glowMap;
+uniform sampler2D moistureMap;
+uniform vec2 moistureFrame; // span in km and wind time relative to the map
+uniform float lowStreets;
 uniform vec2 lowHome; // the place on the tile where the scene was set
 // One tile of cloudscape would repeat across the sky. Away from the start, the sky is laid
 // out in patches, each with the tile moved somewhere else. Where patches meet, both wear
@@ -98,7 +101,10 @@ Patches patchesAt(vec2 at){
     vec2 middle=c[i];
     middle=vec2(middle.x+.5*middle.y,.8660254*middle.y)*1.15;
     vec2 move=fract(sin(vec2(dot(c[i],vec2(127.1,311.7)),dot(c[i],vec2(269.5,183.3))))*43758.5453);
-    P.at[i]=q+(length(middle)<.9?vec2(0.):move);
+    // A translation alone repeats the same groups at the same bearing.
+    // Rigid rotations preserve the precomputed distances to the cloud.
+    float angle=6.2831853*fract(move.x+move.y);
+    P.at[i]=length(middle)<.9?q:(lowStreets>0.?turn(angle)*(q-middle):q)+move;
   }
   P.worn=clamp((max(w.x,max(w.y,w.z))-w)*3.2,0.,1.);
   return P;
@@ -128,9 +134,28 @@ uniform float lowLife,lowWisp;
 // Broad dry air wears clouds away. This is not part of the tile, so it hides the repeats
 // and can end the deck anywhere. It only ever removes, which keeps the distances safe.
 float dryness(vec2 at){
-  vec2 q=at-lowShift-lowWind*clock;
-  float broad=textureLod(dryMap,q/(lowPatchSize*4.),0.).r,lumps=textureLod(dryMap,turn(1.2)*q/(lowCell*13.)+.3,0.).g;
+  vec2 q=at-lowShift-lowWind*clock,r=q;
+  if(lowStreets>0.){
+    // Let broad airflow bend smaller convection cells in the wind frame.
+    vec2 flow=textureLod(dryMap,turn(.41)*q/393.+.48,0.).rg-.5;
+    r+=smoothstep(18.,38.,length(q))*flow*17.*lowStreets;
+  }
+  float broad=textureLod(dryMap,r/(lowPatchSize*4.),0.).r;
+  float lumps=textureLod(dryMap,turn(1.2)*r/(lowCell*13.)+.3,0.).g;
   float dry=lowPatch*1.5*sat((1.-lowCover-broad)*2.4+.45)+.22*sat(1.25-lowCover)*(1.-lumps);
+  if(lowStreets>0.){
+    float bands=textureLod(dryMap,turn(-.52)*r/vec2(171.,82.)+.42,0.).r;
+    dry+=lowStreets*smoothstep(6.,33.,length(q))*(.64-.72*bands);
+  }
+  // A host can place weather in the same frame as the cloud columns.
+  // Only erode existing cells, preserving their distance bounds.
+  if(moistureFrame.x>0.){
+    vec2 world=at-lowShift-lowHome*(CELLS*lowCell)-lowWind*moistureFrame.y;
+    vec2 uv=world/moistureFrame.x;
+    float fade=1.-smoothstep(.45,.5,max(abs(uv.x),abs(uv.y)));
+    float amount=textureLod(moistureMap,uv+.5,0.).r;
+    dry=max(0.,dry+fade*(128./255.-amount)*2.7);
+  }
   if(edgeAt<900.){
     vec2 n=vec2(sin(edgeBearing),cos(edgeBearing));
     float past=dot(at,n)-edgeAt+edgeWave*((broad-.5)*2.+.55*(lumps-.5));
@@ -158,16 +183,17 @@ float inside; // depth in the cloud at the last point asked about, 0 at its skin
 // The model fixes the outline to some tens of metres. Noise eats into it from
 // there down to a metre or so: webs of vapour where the cloud mixes with dry
 // air, round billows where it is still growing (the up-rez step of Nubis Cubed).
-float lowDensity(vec2 at,float h,float foot,float dry){
+float sampleDensity(Patches patches,vec2 at,float h,float foot,float dry){
   inside=0.;
   if(h<=0.||h>=1.)return 0.;
-  vec2 m=modelAt(patchesAt(at),h,clamp(log2(foot*512./(CELLS*lowCell)),0.,3.));
+  vec2 m=modelAt(patches,h,clamp(log2(foot*512./(CELLS*lowCell)),0.,3.));
   m.x-=dry;
   if(m.x<=0.)return 0.;
   inside=m.x;
   // Detail drifts with the cloud and boils slowly up through it.
   vec3 q=vec3(at-lowShift-lowWind*clock,h*lowThick-.0009*clock)/(lowBillow*.5);
-  q.xy+=.9*(textureLod(weather,at/(lowBillow*9.),2.).rb-.5); // its period is short: do not let it line up
+  // The warp must travel with the model too. 'at' alone is eye-relative.
+  q.xy+=.9*(textureLod(weather,(at-lowShift-lowWind*clock)/(lowBillow*9.),2.).rb-.5);
   float lod=log2(foot*128./(lowBillow*.5));
   vec4 a=textureLod(billows,q,max(0.,lod));
   vec4 b=textureLod(billows,q*3.17+a.a*.06,max(0.,lod+1.66));
@@ -180,6 +206,9 @@ float lowDensity(vec2 at,float h,float foot,float dry){
   float n=lowFray*mix(web*.80,swell*.95,sat(m.y-lowWisp));
   float x=erode(m.x,min(n,.96));
   return (1.-exp(-mix(16.,3.,sat(lowSoft))*x))*thicker(h);
+}
+float lowDensity(vec2 at,float h,float foot,float dry){
+  return sampleDensity(patchesAt(at),at,h,foot,dry);
 }
 #ifdef USE_SHADOW
 // Optical depth of the low clouds along sunbeams, stored where each beam leaves the cloud base.

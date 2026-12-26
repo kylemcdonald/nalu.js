@@ -82,6 +82,7 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
     spread: ['SPREAD', common + cloud + src.grow],
     glow: ['GLOW', common + cloud + src.grow],
     shadow: ['SHADOW', common + cloud + view + src.march],
+    deck: ['DECK', common + cloud + src.march],
     march: ['MARCH', common + shade + view + src.march],
     resolve: ['RESOLVE', common + cloud + view + src.march],
     scene: ['SCENE', common + shade + view + src.scene],
@@ -281,6 +282,7 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
   const flowMap = texture(512, 512, { wrap: gl.REPEAT })
   const iceMap = texture(2048, 2048, { mip: true, wrap: gl.REPEAT })
   const shadowMap = texture(768, 768, { mip: true, format: gl.R16F })
+  let deck, projection, deckKey, lastMoisture, deckTime
   const light = texture(3, 1)
   const maps = { milkyWay: texture(1, 1, { format: gl.R8 }) }
   const dome = texture(1024, 256, { mip: true, wrap: gl.REPEAT, wrapT: gl.CLAMP_TO_EDGE })
@@ -337,6 +339,9 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
     return {
       sun: [Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)],
       eye: Math.max(0.0005, camera.height / 1000),
+      zenith: camera.zenith ?? [0, 1, 0],
+      lowStreets: p.lowStreets ?? 0,
+      volumeEnd: p.volumeEnd ?? 200,
       toRGB: toRGB.map((v) => v * boost),
       boost,
       dark: p.night && boost > 1 ? 1 : 0,
@@ -440,7 +445,7 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
 
   // Model the low clouds, then measure distance and light in them. The work is cut into
   // parts of a few milliseconds, so a slider or a passing hour never holds up a frame.
-  const SHAPE = ['lowCover', 'lowThick', 'lowCell', 'lowTower', 'lowSoft', 'lowPatch', 'lowLife'],
+  const SHAPE = ['cloudEpoch', 'lowCover', 'lowThick', 'lowCell', 'lowTower', 'lowSoft', 'lowPatch', 'lowLife'],
     LIGHT = ['lowFray', 'lowDense', 'sunElevation', 'sunAzimuth']
   let shapeKey, lightKey, bornAt = 0, growing = null
   function* grow(p, u, shape) {
@@ -468,11 +473,16 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
       draw('glow', [next.glowMap], { ...u, slice: k, modelMap: shape ? next.modelMap : built.modelMap }, { layer: k })
       if (k % 8 === 7) yield
     }
-    if (shape) [built, next] = [next, built]
-    else [built.glowMap, next.glowMap] = [next.glowMap, built.glowMap]
+    if (shape) {
+      [built, next] = [next, built]
+      deckKey = undefined
+    } else [built.glowMap, next.glowMap] = [next.glowMap, built.glowMap]
   }
   // Returns true when new clouds have just taken their place in the sky.
   function tend(p, u, now, stage) {
+    // A seekable flight can lock the large cloud shapes to a fixed epoch.
+    // The wind, small billows and shadows still use the actual time.
+    if (p.cloudEpoch != null) u = { ...u, clock: p.cloudEpoch }
     const shape = SHAPE.map((k) => p[k]).join(),
       lit = LIGHT.map((k) => p[k]).join()
     const older = Math.abs(u.clock - bornAt) > 0.6 * p.lowLife
@@ -501,6 +511,7 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
     turnOf = 0,
     pastSpot = [0, 0, 0],
     shadowSpot = [0, 0],
+    shadowOrigin = [0, 0],
     moving = false
   function resize(w, h, lw, lh) {
     if (frames) free(frames.scene, ...frames.fresh, ...frames.low)
@@ -520,19 +531,25 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
     boost = boostAt(p.sunElevation)
     if (boost > 1 && p.night && !nightAsked) prepareNight()
     const u = uniforms(p, t, { aspect: w / h, pitch: 0, roll: 0, spin: 0, level: 270, ...camera })
+    u.separate = +!!options.separate
+    const { texture: moisture, span = 0, revision = 0 } = options.moisture ?? {}
+    const mapTime = p.cloudEpoch ?? t
+    u.moistureMap = moisture ? { t: moisture } : dryMap
+    u.moistureFrame = [moisture ? span : 0, t - mapTime]
     const base = shared
     shared = { ...base, ...u, ...built }
     const stage = options.stage
     prepare(p, u, stage)
-    const key = JSON.stringify([p]),
+    const key = JSON.stringify([p, u.separate, span, revision]),
       jump = Math.abs(t - pastTime) > 120 || t < pastTime - 0.5,
-      fresh = key !== sceneKey || jump
+      fresh = key !== sceneKey || jump || moisture !== lastMoisture
     // A new setting keeps some history, so a slider can be dragged without grain.
     if (jump || settle > 1 || boost !== wasBoost) count = 0
     else if (fresh) count = Math.min(count, 5)
     sceneKey = key
     const cloudy = u.lowCover > 0
-    const spot = [(camera.x ?? 0) / 1000, (camera.z ?? 0) / 1000, u.eye]
+    const spot = [(camera.x ?? 0) / 1000, (camera.z ?? 0) / 1000, (camera.lift ?? camera.height) / 1000]
+    const travel = Math.hypot(...spot.map((v, i) => v - pastSpot[i]))
     let renewed = false
     if (cloudy && tend(p, u, settle > 1, stage)) {
       Object.assign(shared, built)
@@ -540,8 +557,30 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
       shadowAt = undefined
       renewed = true
     }
+    // Bake only when the volume changes. The far shader adds the same wind
+    // offset as patchesAt(), so it doesn't need a new map on every frame.
+    if (u.separate && cloudy && p.deckSpan > 0) {
+      // Moving the sun or adjusting exposure changes the lighting only.
+      const densityKey = JSON.stringify([span, revision, p.deckSpan, p.cloudEpoch,
+        p.lowStreets, p.lowCover, p.lowPatch, p.lowPatchSize, p.lowCell, p.lowSoft,
+        p.lowThick, p.lowDense, p.lowFray, p.lowBillow, p.lowShift, p.lowWind,
+        p.lowWindTo, p.lowReach, p.lowWisp, p.edgeAt, p.edgeBearing, p.edgeWave])
+      if (densityKey !== deckKey || moisture !== lastMoisture) {
+        deck ??= texture(2048, 2048, { mip: true, format: gl.RGBA8 })
+        projection ??= texture(2048, 2048, { mip: true, format: gl.RG8 })
+        deckTime = mapTime
+        draw('deck', [deck, projection], {
+          ...uniforms(p, mapTime, { ...camera, x: 0, z: 0 }), deckSpan: p.deckSpan,
+          moistureFrame: [u.moistureFrame[0], 0],
+        })
+        mipmap(deck)
+        mipmap(projection)
+        deckKey = densityKey
+      }
+    } else deckKey = undefined
+    lastMoisture = moisture
     if (Math.hypot(spot[0] - shadowSpot[0], spot[1] - shadowSpot[1]) > 1) shadowAt = undefined
-    if (cloudy && (fresh || shadowAt === undefined || Math.abs(t - shadowAt) > 0.4)) {
+    if (cloudy && (fresh || settle > 1 || shadowAt === undefined || Math.abs(t - shadowAt) > 0.4)) {
       stage?.('Cloud volume')
       draw('shadow', [shadowMap])
       mipmap(shadowMap)
@@ -549,9 +588,10 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
       shadowSpot = spot
     }
     if (cloudy) shared.shadowDrift = u.lowWind.map((v, i) => v * (t - shadowAt) - spot[i] + shadowSpot[i])
+    if (cloudy) shadowOrigin = shared.shadowDrift.map((d, i) => d + spot[i])
     // The dome: all of it after a change, otherwise a sixteenth per frame.
     stage?.('Sky dome')
-    const whole = fresh || renewed,
+    const whole = fresh || renewed || settle > 1 || (u.separate && travel > .15),
       parts = whole ? [0] : [turnOf++ % 16],
       split = whole ? 1 : 16
     const domeSet = { dome: 1, pixel: Math.PI / 512, aspect: [1, 1], pose: [0, 0, 0, 0] }
@@ -561,15 +601,23 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
       draw('scene', [dome], { ...domeSet, lowMapped: domeLow[0], pixel: (2 * Math.PI) / 1024, disc: 0 }, { scissor: cut(dome) })
     }
     mipmap(dome)
-    const layered = (moving = cloudy || u.sheetDepth > 0)
+    const layered = cloudy || u.sheetDepth > 0
+    moving = layered && !u.separate
     const pixel = 540 / h / camera.focal
+    if (!layered && u.separate) {
+      // Explicitly clear transmittance when switching to a clear sky.
+      buffer([frames.low[0]])
+      gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 1])
+    }
     if (layered) stage?.('Cloud rays')
     if (layered)
-      for (let k = 0; k < settle; k++) {
+      for (let k = 0; k < (u.separate ? 1 : settle); k++) {
         const [now, past] = frames.low
         const seq = (count * 0.61803399) % 1
         // A sequence that fills the pixel evenly (R2, Roberts 2018).
-        const nudge = [((0.5 + count * 0.7548777) % 1) - 0.5, ((0.5 + count * 0.5698403) % 1) - 0.5]
+        // During inspection the next pointer event may be seconds away.
+        // Take a centred sample now, without depending on idle frames.
+        const nudge = u.separate ? [0, 0] : [((0.5 + count * 0.7548777) % 1) - 0.5, ((0.5 + count * 0.5698403) % 1) - 0.5]
         draw('march', frames.fresh, { jitter: seq, steps, pixel, frameSize: [lw, lh], nudge })
         const view = [...u.pose, ...u.aspect, 0, 0],
           still = t === pastTime && spot.every((v, i) => v === pastSpot[i]) && (k > 0 || String(view) === String(pastView))
@@ -577,7 +625,9 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
           fresh: frames.fresh[0],
           freshInfo: frames.fresh[1],
           past: now,
-          blend: Math.max(1 / (0.5 * count + 1), still ? 1 / 48 : 0.09),
+          blend: u.separate
+            ? (!count || pastTime === t || travel > .12 ? 1 : .36 + travel * 5)
+            : Math.max(1 / (0.5 * count + 1), still ? 1 / 48 : 0.09),
           drift: u.lowWind.map((v, i) => v * (t - pastTime) - spot[i] + pastSpot[i]),
           lift: spot[2] - pastSpot[2],
           keepAll: still && count > 12 ? 1 : 0,
@@ -625,6 +675,10 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
   return {
     gl, render, read, meter, prepareNight, dome, billows, get modelMap() { return built.modelMap }, get glowMap() { return built.glowMap }, get sdfMap() { return built.sdfMap }, get boost() { return boost }, tables, iceMap, shadowMap, weather, texture, free, uniforms, light, air: AIR,
     get low() { return frames?.low[0] },
+    get deck() { return deckKey && deck },
+    get deckTime() { return deckKey && deckTime },
+    get projection() { return deckKey && projection },
+    get shadowOrigin() { return shadowOrigin },
     // A still picture improves for a moment after a change.
     get settling() { return growing !== null || (nightAsked && !nightHere) || (moving && count < 24) },
   }

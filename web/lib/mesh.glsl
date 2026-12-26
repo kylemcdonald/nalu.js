@@ -9,7 +9,8 @@ layout(location=1) out vec4 rest;   // where that point of the sea rests, for th
 void main(){
   vec2 uv=floor(gl_FragCoord.xy)/vec2(grid);
   float x=(uv.x-.5)*540.*size.x/size.y*1.16;
-  float top=min(315.,270.-level-focal*tan(pitch));
+  // Pointing straight down, tan(-pi/2) can wrap to the opposite infinity.
+  float top=pitch< -1.5707?315.:min(315.,270.-level-focal*tan(pitch));
   float refine=.68*(1.-smoothstep(254.,315.,top));
   float f=mix(uv.y,uv.y*uv.y,refine);
   vec2 yz=elevation(vec2(0.,mix(top,-350.,f)));

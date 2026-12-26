@@ -40,22 +40,42 @@ export async function linkSky(gl, gpu) {
     const lines = Math.min(h, 1080),
       width = Math.round((w * lines) / h)
     // Build a new sky at once. Its parts otherwise change over some frames.
-    const jumped = id + s.sky !== last || t < lastTime - 0.2 || t > lastTime + 2
+    const jumped = id + s.sky !== last || t < lastTime - 0.2 || t > lastTime + 2 || p.seek
     const [x, z] = view.boat
     const camera = {
       pitch: view.pitch, roll: view.roll, level: view.level, focal: view.focal, aspect: w / h, spin: view.spin + turn,
       // A few metres change nothing overhead, and a steady height keeps the tables of the air.
       height: view.height < 12 ? 4 : view.height,
+      zenith: p.camera.zenith, lift: p.camera.lift,
       x: x * Math.cos(turn) + z * Math.sin(turn),
       z: z * Math.cos(turn) - x * Math.sin(turn),
     }
     const now = p.simStart + t
     const draw = (params, settle) =>
       sky.render(params, now, camera, {
-        width, height: lines, // Through a long lens the clouds are a thin band, far off and finely cut: draw it at full
-        // size and with more steps, or it flickers as the camera turns.
-        ...(view.focal > 1100 ? { scale: 1, steps: 150 } : { scale: 0.5, steps: lines > 900 ? 90 : lines > 640 ? 76 : 62 }), settle, stage,
+        separate: !!p.separateClouds, moisture: p.cloudMoisture, width, height: lines,
+        // Through a long lens, draw distant clouds at full size with more
+        // steps, or the thin band flickers as the camera turns.
+        ...(p.separateClouds
+          ? { scale: p.cloudScale ?? .65, steps: 108 }
+          : view.focal > 1100 ? { scale: 1, steps: 150 } : { scale: 0.5, steps: lines > 900 ? 90 : lines > 640 ? 76 : 62 }), settle, stage,
       })
+    // The aerial composite applies the volume after the terrain. A fixed
+    // camera response also avoids metering a different sky at each altitude.
+    if (p.separateClouds) {
+      const scene = draw(s, jumped ? 2 : 1)
+      last = id + s.sky
+      lastTime = t
+      const [simR, simG, simB] = response(s, 1 / sky.boost)
+      gl.bindVertexArray(null)
+      return {
+        simScene: scene.t, simDome: sky.dome.t, simLight: sky.light.t, simLow: sky.low?.t,
+        simDeck: sky.deck?.t, simProjection: sky.projection?.t, deckTime: sky.deckTime,
+        simIce: sky.iceMap.t,
+        simShadow: sky.shadowMap.t, shadowOrigin: sky.shadowOrigin,
+        simR, simG, simB, simTurn: turn, rods: 0, simBody: [1, 1, 1], aboveClouds: false,
+      }
+    }
     if (!first.has(id)) {
       draw(base.sim, 2)
       first.set(id, meter())

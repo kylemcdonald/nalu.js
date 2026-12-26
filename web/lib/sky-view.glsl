@@ -3,6 +3,15 @@
 uniform vec2 aspect;               // half the film's width and height, in focal lengths
 uniform vec4 pose;                 // pitch, roll, heading, horizon offset in focal lengths
 uniform float dome;
+// Normal at the camera in the survey's east/up/north frame. Only the
+// atmospheric tables want a zenith angle relative to this moving vertical.
+uniform vec3 zenith;
+vec3 airRay(vec3 d){
+  float y=clamp(dot(d,zenith),-1.,1.);
+  d.xz*=sqrt(max(0.,1.-y*y)/max(dot(d.xz,d.xz),1.e-12));
+  d.y=y;
+  return d;
+}
 vec3 domeRay(vec2 u){
   float a=(u.x-.5)*2.*PI,e=u.y*u.y*.5*PI;
   return vec3(sin(a)*cos(e),sin(e),cos(a)*cos(e));

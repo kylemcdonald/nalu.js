@@ -1,4 +1,35 @@
 in vec2 uv;
+#ifdef DECK
+// The very same cumulus model viewed from above. Each channel records the
+// opacity of one vertical quarter, bottom to top. Store opacities so the
+// mip chain averages fractional coverage, preserving holes in distant decks.
+layout(location=0) out vec4 frag;
+layout(location=1) out vec2 projection;
+uniform float deckSpan;
+vec4 projectCloud(vec2 at){
+  Patches patches=patchesAt(at);
+  float dry=dryness(at);
+  vec4 column=vec4(0.);
+  for(int i=0;i<12;i++){
+    float h=(float(i)+.5)/12.;
+    column[i/3]+=sampleDensity(patches,at,h,deckSpan/2048.,dry);
+  }
+  return 1.-exp(-column*(lowDense*lowThick/12.));
+}
+void main(){
+  // One finite patch of the moving volume. Opposite edges belong to
+  // different places, so keep their real columns even in the coarse mips.
+  vec4 column=projectCloud((uv-.5)*deckSpan);
+  // Integrate before reducing the image. The four slices are strongly
+  // correlated: filtering them first closes the gaps between small clouds.
+  // Keep the visible height premultiplied so empty sky has zero weight.
+  frag=column;
+  projection=vec2(0.);
+  for(int i=3;i>=0;i--){
+    projection+=(1.-projection.x)*column[i]*vec2(1.,(float(i)+.5)*.25);
+  }
+}
+#endif
 #ifdef SHADOW
 out vec4 frag;
 void main(){
@@ -16,6 +47,7 @@ void main(){
 layout(location=0) out vec4 frag; // radiance to add, and what is left of the light behind
 layout(location=1) out vec4 info; // distance to the cloud
 uniform float jitter,pixel;       // size of a pixel, radians
+uniform float separate,volumeEnd;
 uniform int steps;
 uniform float shafts;             // 1 lets the clouds shade the air
 uniform vec2 frameSize,nudge;     // nudge: where in its pixel this frame's ray goes
@@ -37,61 +69,73 @@ float sunInside(float front,float back,float c){
 void main(){
   vec2 at=uv+nudge/frameSize;
   vec3 d=viewRay(at);
-  // From below the cloud base the ocean hides these rays. Leave a margin
-  // for the 3x3 reconstruction, subpixel jitter and reprojection. Reflected
-  // rays come from a separate dome pass that always covers the hemisphere.
-  if(dome<.5 && eye<lowBase && d.y < -sin(dip())-8.*pixel){
+  vec3 air=airRay(d);
+  float mu=air.y;
+  if(dome<.5 && eye<lowBase && mu < -sin(dip())-8.*pixel){
     frag=vec4(0.,0.,0.,1.);
     info=vec4(120.,0.,0.,1.);
     return;
   }
-  // Rays into the sea follow the horizon, so the coarse pass has no step there to bleed.
-  if(eye<lowBase){d.y=max(d.y,-sin(dip())+2e-5);d=normalize(d);}
-  float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+jitter);
+  float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  ign=separate>.5?mix(.5,ign,.52):fract(ign+jitter);
   float r=R0+max(eye,.0002);
-  float sea=eye<lowBase?-1.:toSea(r,d.y),far=sea>=0.?sea:1e5;
+  float sea=toSea(r,mu),far=sea>=0.?sea:1e5;
   vec3 light=vec3(0.);float left=1.,where=0.,weight=0.;
   bool some=lowCover>0.;
   // The part of the ray inside the shell that holds the clouds.
   float a=0.,b=0.;
   if(some){
     float lo=R0+lowBase,hi=R0+(lowBase+lowThick);
-    if(r<lo){a=leave(r,d.y,lo);b=leave(r,d.y,hi);}
+    if(r<lo){a=leave(r,mu,lo);b=leave(r,mu,hi);}
     else{
       // Factored like leave(): squared radii are too coarse for 32 bits.
-      float m=r*d.y,up=m*m+(hi-r)*(hi+r),down=m*m-(r-lo)*(r+lo);
-      float base=d.y<0.&&down>0.?(r-lo)*(r+lo)/(-m+sqrt(down)):-1.;
-      if(r<hi){a=0.;b=base>=0.?base:leave(r,d.y,hi);}
-      else if(d.y>=0.||up<=0.)some=false;
+      float m=r*mu,up=m*m+(hi-r)*(hi+r),down=m*m-(r-lo)*(r+lo);
+      float base=mu<0.&&down>0.?(r-lo)*(r+lo)/(-m+sqrt(down)):-1.;
+      if(r<hi){a=0.;b=base>=0.?base:leave(r,mu,hi);}
+      else if(mu>=0.||up<=0.)some=false;
       else{a=(r-hi)*(r+hi)/(-m+sqrt(up));b=base>=0.?base:-m+sqrt(up);}
     }
-    if(a>far)some=false;
-    b=min(min(b,far),a+90.);
-    if(a>200.)some=false;
+    b=min(min(b,far),volumeEnd);
+    if(a>=b)some=false;
   }
   if(some){
     float c=dot(d,sun),shade=sheetDirect();
     float sheet=smoothstep(0.,1.,sheetDepth);
     vec3 above=mix(skyMean(),sheetGlow(),sheet*(1.-sat(sheetBreak*1.4)));
     vec3 below=seaMean()*mix(1.,.5,sat(lowCover))*mix(1.,1.3*diffused(sheetDepth),sheet*(1.-sat(sheetBreak*1.4)));
-    // A ray that skims along the layer meets many clouds. With as few steps as the others it
-    // would jump over the edges of some, differently in each frame.
-    int most=int(float(steps)*mix(1.,2.8,smoothstep(12.,60.,(b-a)/lowThick)));
-    float t=a,n=float(most);
-    for(int i=0;i<most;i++){
-      // In clear air, leap by the distance to the nearest cloud (sphere tracing,
-      // Hart 1996). Inside, step finely up close and more coarsely far away.
-      float slow=float(i)/n,dt=max(lowCell*.018,t*.0045)*(1.+2.5*slow*slow);
-      float h=(climb(eye,d.y,t)-lowBase)/lowThick;
-      float clear=clearAt(patchesAt(d.xz*t),clamp(h,0.,1.))*lowCell;
-      if(clear>dt){t+=clear;if(t>=b)break;continue;}
+    // Anchor the grid to distance along the ray. Stretching it to fit the
+    // path through the slab makes bands that crawl along silhouettes. Empty
+    // space skips must not move any of the later sample positions either.
+    float rate=108./float(steps);
+    float first=max(.0105,.00285*a);
+    // The final sample (j=432) must reach the chosen far limit even
+    // when a ray starts inside the volume and grazes the whole layer.
+    float stretch=max(5.8e-6,(volumeEnd-44.)/(182.*182.*182.));
+    float nextCloud=a,t=a;
+    for(int i=0;i<steps*4;i++){
+      float j=(float(i)+1.)*rate;
+      float tail=max(0.,j-250.);
+      float end=min(b,a+j*first+4.9e-7*j*j*j+stretch*tail*tail*tail);
+      float dt=end-t;
+      if(dt<1.e-5)break;
       float s=t+dt*ign;
-      if(s>=b)break;
+      t=end;
+      if(s<nextCloud)continue;
       vec2 here=d.xz*s;
+      float h=(climb(eye,mu,s)-lowBase)/lowThick;
+      float clear=clearAt(patchesAt(here),clamp(h,0.,1.))*lowCell;
+      if(clear>dt){
+        nextCloud=s+.85*clear;
+        continue;
+      }
       float dry=dryness(here);
-      if(dry>=1.){t+=max(dt,.12*lowCell+.01*t);continue;}
-      h=(climb(eye,d.y,s)-lowBase)/lowThick;
-      float foot=s*pixel,rho=lowDensity(here,h,foot,dry);
+      if(dry>=1.)continue;
+      // Prefilter the nearest few hundred metres. A single small wisp
+      // touching the lens would otherwise cover the entire picture.
+      float focus=smoothstep(.02,.54,s);
+      float foot=max(max(s*pixel*1.45,dt*.38),.095*(1.-focus));
+      float rho=lowDensity(here,h,foot,dry);
+      rho*=mix(.12,1.,focus)*(1.-smoothstep(.65*volumeEnd,volumeEnd,s));
       if(rho>.002){
         float k=rho*lowDense,deep=inside;
         // The nearest stretch toward the sun with every detail, the rest from the voxels.
@@ -103,8 +147,8 @@ void main(){
         float wet=1.-sat(dryness(here+sun.xz*lowCell*.8));
         vec4 g=glowAt(patchesAt(here+sun.xz*near),h+up);
         float front=tau+g.x*wet,back=glowAt(patchesAt(here),h).w*(1.-dry);
-        float hh=lowBase+h*lowThick,mu=(r*sun.y+s*c)/(R0+hh);
-        vec3 E=sunlight(hh,mu)*shade;
+        float hh=lowBase+h*lowThick,ms=(r*dot(zenith,sun)+s*c)/(R0+hh);
+        vec3 E=sunlight(hh,ms)*shade;
         vec3 src=E*sunInside(front,back,c);
         // Skylight seeps down and light from the sea seeps up; near its skin a cloud is open to both.
         float roof=g.y*(1.-dry),ground=g.z*(1.-dry),open=.45*(1.-deep)*(1.-deep);
@@ -112,12 +156,11 @@ void main(){
         src+=(above*sky+below*(1.-sky))*(1.-.30*sat(k*.02)*exp(-3.*deep));
         float keep=exp(-k*dt);
         vec3 add=src*(1.-keep);
-        light+=left*(add*reach(d,s)+(1.-keep)*airlight(d,s));
+        light+=left*(add*reach(air,s)+(1.-keep)*airlight(air,s));
         where+=left*(1.-keep)*s;weight+=left*(1.-keep);
         left*=keep;
         if(left<.008){left=0.;break;}
       }
-      t+=dt;
     }
   }
   float cloudAt=weight>1e-4?where/weight:min(a>0.?a:far,120.);
@@ -125,15 +168,15 @@ void main(){
   vec3 lost=vec3(0.);
   if(lowCover>0.||sheetDepth>0.){
     float top=max(lowCover>0.?lowBase+.5*lowThick:0.,sheetDepth>0.?sheetHeight:0.);
-    float end=eye<top?min(far,leave(r,d.y,R0+top)):0.;
+    float end=eye<top?min(far,leave(r,mu,R0+top)):0.;
     end=min(end,REACH);
     vec3 before=vec3(0.);
     for(int i=0;i<18;i++){
       float x1=(float(i)+1.)/18.,t1=end*x1*x1,x=(float(i)+ign)/18.,t=end*x*x;
-      vec3 now=airlight(d,t1);
+      vec3 now=airlight(air,t1);
       vec3 p=vec3(0.,r,0.)+d*t;
       float seen=t>cloudAt?left:1.;
-      lost+=seen*max(now-before,0.)*(1.-lit(p,climb(eye,d.y,t),.25+t*.01));
+      lost+=seen*max(now-before,0.)*(1.-lit(p,climb(eye,mu,t),.25+t*.01));
       before=now;
     }
   }

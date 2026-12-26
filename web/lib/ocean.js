@@ -332,8 +332,6 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       bloomDown = [1, 2, 3, 4, 5, 6, 7].map(half)
       bloomUp = [1, 2, 3, 4, 5, 6].map(half)
     }
-    canvas.width = w
-    canvas.height = h
     scene = target(w, h, inspect || geometry ? [map(w, h), map(w, h)] : [map(w, h)], 'texture')
     temp = prior = null
     const cols = Math.max(1, Math.min(600, Math.round(w * 0.43))),
@@ -494,7 +492,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       sunX: p.sunX * rad,
       sunH: p.sim.sunElevation * rad,
       sceneDepth: scene.depth,
-      size: [canvas.width, canvas.height],
+      size: [scene.w, scene.h],
       noiseMap,
       dispMap0: maps[0],
       dispMap1: maps[1],
@@ -547,7 +545,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       seedTime: t + params.waveEpoch,
     })
     crestScale = primary.crest
-    Object.assign(params, skyLink.render(id, p, presets[id], t, params, canvas.width, canvas.height, stage))
+    Object.assign(params, skyLink.render(id, p, presets[id], t, params, scene.w, scene.h, stage))
     const surface = p.capillaryStrength ? standardFFT : shortFFT
     const transform = p.trainSlope ? (p.capillaryStrength ? swap : standardFFT) : surface
     stage?.('Wave evolution')
@@ -717,9 +715,15 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       water: low ? under : 0,
       north: p.north,
       settling: skyLink.settling,
+      ...(p.separateClouds && {
+        clouds: params.simLow, shadow: params.simShadow, shadowOrigin: params.shadowOrigin,
+        air: params.simScene, deck: params.simDeck, projection: params.simProjection, deckTime: params.deckTime,
+        ice: params.simIce,
+        response: [params.simR, params.simG, params.simB],
+      }),
     }
   }
-  function render(t, p, { width = canvas.width, height = canvas.height, stage } = {}) {
+  function render(t, p, { width = canvas.width, height = canvas.height, stage, target: output = null } = {}) {
     if (gpu.disposed) throw Error('Ocean disposed')
     if (!Number.isFinite(t)) throw new TypeError('Expected time in seconds')
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1)
@@ -729,13 +733,18 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     const w = width, h = height
     p = waterState(p)
     if (p.debugView > 0) p = { ...p, blur: 0, aperture: 0 }
+    if (output && (!output.fb || !gl.isFramebuffer(output.fb))) throw TypeError('Expected a framebuffer on this context')
+    if (!output) {
+      if (canvas.width !== w) canvas.width = w
+      if (canvas.height !== h) canvas.height = h
+    }
     if (!scene || scene.w !== w || scene.h !== h) resize(w, h)
     const dt = (p.blur ?? 0) / (p.capeDory || p.motorBoat ? 120 : 96)
     if (dt > 0) {
       prior ??= target(w, h, [map(w, h)])
       frame(t - dt, id, p, prior, 0, stage)
     }
-    return frame(t + dt, id, p, null, dt > 0 ? 0.5 : 0, stage)
+    return frame(t + dt, id, p, output && { fb: output.fb, w, h }, dt > 0 ? 0.5 : 0, stage)
   }
   const meter = target(1, 1, [map(1, 1, gl.RGBA8)])
   function focusAt(x, y) {

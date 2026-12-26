@@ -8,7 +8,7 @@ const float DISC=6.79e-5; // solid angle of the sun, sr
 // How the beam from the sun fares on its way through the clouds to the eye.
 float beam(float width){
   float mu=max(sun.y,.03),v=1.;
-  if(show.y>0.){vec2 q=sun.xz/mu*iceHeight;v*=exp(-iceAmount(q,.15+width)/max(sun.y,.12));}
+  if(show.y>0.&&eye<iceHeight){vec2 q=sun.xz/mu*(iceHeight-eye);v*=exp(-iceAmount(q,.15+width)/max(sun.y,.12));}
   if(show.z>0.&&sheetDepth>0.)v*=exp(-sheetAmount(sun.xz/mu*sheetHeight,.1+width)/mu);
   if(show.w>0.&&lowCover>0.)v*=exp(-shadowDepth(sun.xz/mu*max(0.,lowBase-eye),.1+width));
   return v;
@@ -30,7 +30,7 @@ vec3 skyAt(vec3 d){
   float r=R0+max(eye,.0002),c=dot(d,sun);
   vec3 L=show.x>0.?clearSky(d):vec3(0.);
   if(dark>0.)L+=nightSky(d);
-  if(show.y>0.&&(iceDepth>0.||iceVeil>0.||trailShape[0].y>0.)){
+  if(eye<iceHeight&&show.y>0.&&(iceDepth>0.||iceVeil>0.||trailShape[0].y>0.)){
     float s=leave(r,d.y,R0+iceHeight);
     vec3 p=vec3(0.,r,0.)+d*s;
     float mu=max(dot(normalize(p),d),.02),ms=dot(normalize(p),sun);
@@ -87,6 +87,7 @@ void main(){
   }else frag=vec4(sunlight(0.,sun.y)*max(sun.y,0.)*beam(8.)+overhead(true),1.);
 }
 #else
+uniform float separate;
 void main(){
   vec3 d=viewRay(uv);
   float away=length(d-sun);
@@ -94,7 +95,13 @@ void main(){
   vec3 E=sunlight(eye,sun.y);
   vec3 L=vec3(0.);
   float line=(asin(clamp(d.y,-1.,1.))+dip())/pixel; // pixels above the horizon
-  if(dome>.5||line>-.5){
+  if(separate>.5&&dome<.5){
+    // The flight composites both cloud layers across the entire view once,
+    // after drawing land. Return clear air even for pixels on the limb.
+    L=clearSky(airRay(d));
+    L+=disc*E/DISC*(1.-smoothstep(.00465-pixel,.00465+pixel,away));
+    open=1.;
+  }else if(dome>.5||line>-.5){
     vec3 up=d;up.y=max(d.y,-sin(dip())+1e-5);
     L=skyAt(normalize(up));
     // The sun itself. The dome leaves it out: a mirror of the sky adds the sun on its own.
