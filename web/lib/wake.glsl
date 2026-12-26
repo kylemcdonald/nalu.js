@@ -39,14 +39,30 @@ vec3 directLight(){
   return sunShown();
 }
 uniform sampler2DArray wakeMap;
-uniform vec3 wakeGrid; // world centre and span in metres
+uniform vec3 wakeGrid,fineGrid; // world centre and span in metres
 vec2 wakeUV(vec2 pos){return (pos-wakeGrid.xy)/wakeGrid.z+.5;}
+vec4 wakeSample(vec2 uv,float footprint,float layer,bool fine){
+  vec2 atlas=vec2(textureSize(wakeMap,0).xy);
+  float side=fine?atlas.x-atlas.y:atlas.y;
+  // Keep the filter inside this square, including at coarse mip levels.
+  float width=clamp(footprint*side,1.,atlas.x-atlas.y);
+  vec2 p=clamp(uv*side,vec2(width),vec2(side-width));
+  if(fine)p.x+=atlas.y;
+  return textureLod(wakeMap,vec3(p/atlas,layer),log2(width));
+}
 vec4 wakeField(vec2 pos,float cell,float layer){
+  vec2 local=(pos-fineGrid.xy)/fineGrid.z;
+  float fine=(1.-smoothstep(.28,.45,length(local)))*(1.-smoothstep(.22,.5,cell));
+  vec4 detail=vec4(0.);
+  if(fine>0.){
+    detail=wakeSample(local+.5,cell/fineGrid.z,layer,true);
+    if(fine==1.)return detail;
+  }
   vec2 uv=wakeUV(pos);
   float edge=max(abs(uv.x-.5),abs(uv.y-.5));
   if(edge>=.494)return vec4(0.);
-  float mip=log2(max(1.,cell*float(textureSize(wakeMap,0).x)/wakeGrid.z));
-  return (1.-smoothstep(.45,.494,edge))*textureLod(wakeMap,vec3(uv,layer),mip);
+  vec4 wide=(1.-smoothstep(.45,.494,edge))*wakeSample(uv,cell/wakeGrid.z,layer,false);
+  return mix(wide,detail,fine);
 }
 // Analytic value-noise gradient. Each octave has a fixed size in metres,
 // independent of camera distance, mesh density or orientation of the hull.
@@ -65,7 +81,7 @@ vec3 lumps(vec2 pos,float frequency,float angle,vec2 driftRate,float footprint){
 }
 
 // The mesh, camera and normal read the same choppy water between the
-// 12.5 cm wake texels. Retain sub-cell slopes as the mesh recedes.
+// wake texels. Retain sub-cell slopes as the mesh recedes.
 vec4 wakeSurface(vec2 pos,float cell){
   vec4 wave=wakeField(pos,cell,0.);
   if(wave.w>.001&&cell<.15&&wakeTurbulence>0.){

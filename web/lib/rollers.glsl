@@ -2,7 +2,7 @@ in vec2 offset;
 flat in vec4 energy;
 flat in vec2 phase;
 flat in int source;
-uniform float foamLifetime;
+uniform float foamLifetime,wakeStep;
 out vec4 frag;
 float remaining(float seconds){
   return foamLifetime>0.?exp(-seconds/foamLifetime):0.;
@@ -11,8 +11,11 @@ void main(){
   float d=offset.x/energy.w,age=energy.z;
   float h,air,film=0.;
   if(source<2){
-    // A steep outer face, a hollow, then the smaller returning crest.
-    float crest=bell(d*(d>0.?1.28:.835));
+    // The ridge peels off the hull with a tight tip over a longer back.
+    // Let that tip spread into the shoulder as the wave travels out.
+    float young=(1.-smoothstep(.18,2.1,age))*smoothstep(2.5,4.5,energy.w/wakeStep);
+    float shoulder=bell(d*(d>0.?1.48+.2*young:.76));
+    float crest=mix(shoulder,bell(d*3.1),.29*young);
     h=crest-.64*bell((d+1.71)*.92)+.31*bell(d+3.36);
     air=(bell((d+.12)/1.21)+.12*bell(d+2.53))*exp(-age*phase.y);
     // Integrate deposition along the normal to this moving front. For

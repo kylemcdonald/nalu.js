@@ -32,33 +32,42 @@ export function pressureSources({ from, to, sides, draft }, propeller = 0) {
 export const doryWake = pressureSources(contours[0][0])
 export const skiffWake = pressureSources(skiffSlices(), -3.83)
 
-// Leave the grid fixed in the water around the course.
-// Accumulate elevation, rising bubbles, older waves and floating foam.
-const size = 1024
-export const wakeSpan = 128
+// The broad wake stays fixed in the water. Sample the new crests in a
+// finer window moving continuously with the hull, centred 3 m aft.
+const size = 1024, fineSize = 512
+export const wakeGrid = [0, 0, 128]
+export function fineWakeGrid([x, z, heading]) {
+  return [x - 3 * Math.sin(heading), z - 3 * Math.cos(heading), 24]
+}
 
 export function hullWaves(gl, map, target, layers, program, draw) {
   const packets = program('rollers', 'packets')
   const contact = program('contact')
   const crossing = program('crossing')
   const pose = target(1, 1, [map(1, 1)])
-  const patch = target(size, size, [map(size, size)])
-  // Layer 0 carries the geometry and layer 1 the two bubble populations.
-  // Keep them in one array to stay within WebGL 2's fragment sampler limit.
-  const result = layers(size, size, 2, gl.RGBA16F, true)
-  const wakeStep = [wakeSpan / size, wakeSpan / size]
+  const patchAt = n => target(n, n, [map(n, n)])
+  const patch = patchAt(size), fine = patchAt(fineSize)
+  // Pack the two squares side by side to stay within the WebGL 2 sampler
+  // limit. Both carry geometry and fresh air, then the two bubble populations.
+  const result = layers(size + fineSize, size, 2, gl.RGBA16F, true)
   // Each fixed tick contributes two pairs of divergent waves, two
   // transverse waves, two sheets of air and the wash down the middle.
   const emissions = { strips: duration * rate * 9, count: 4 }
-  return () => {
+  function accumulate(patch, wakeGrid, x) {
+    const grid = { wakeGrid, wakeStep: wakeGrid[2] / patch.w }
     gl.bindFramebuffer(gl.FRAMEBUFFER, patch.fb)
     gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0])
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE)
-    draw(packets, patch, {}, emissions)
+    draw(packets, patch, grid, emissions)
     gl.disable(gl.BLEND)
+    const dest = { fb: result.fb, x, w: patch.w, h: patch.h }
+    draw(contact, dest, { ...grid, wavePatch: patch.tex })
+  }
+  return fineGrid => {
+    accumulate(patch, wakeGrid, 0)
     draw(crossing, pose, { wavePatch: patch.tex })
-    draw(contact, result, { wavePatch: patch.tex, wakeStep })
+    accumulate(fine, fineGrid, size)
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, result.tex)
     gl.generateMipmap(gl.TEXTURE_2D_ARRAY)
     return { wakeMap: result.tex, hullPose: pose.tex }

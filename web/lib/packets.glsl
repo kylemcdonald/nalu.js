@@ -12,6 +12,10 @@ void main(){
   float age=(sampleIndex-historyPhase)/historyRate;
   Emission e=emitted(sampleIndex,side);
   float speed=e.speed,beam=waterline.x;
+  if(speed==0.){
+    gl_Position=vec4(2.,2.,0.,1.);
+    return;
+  }
   float u2=sq(speed),drive=u2/(u2+.82*9.81*beam);
   float impact=.72+.41*e.hit.x+1.12*e.hit.y;
   // At small Froude number the envelope spreads with the Kelvin wedge.
@@ -34,7 +38,7 @@ void main(){
     float load=bow?impact:1.+.18*side*e.motion.w;
     width=mix(.175,bow?.29:.34,drive)+(.037+.052*drive)*age;
     float velocity=bow?dot(e.velocity.zw,vec2(.58,.42)):dot(e.velocity.xy,vec2(.78,.22));
-    float lift=drive*load*(bow?.178:.204)*smoothstep(0.,.17,age);
+    float lift=drive*load*(bow?.178:.204)*smoothstep(0.,.11,age);
     h=lift*exp(-.145*age)-.071*velocity*exp(-1.6*age);
     // Keep the initial strength. The wake at every point swept by this
     // front depends on its strength when it reached that point.

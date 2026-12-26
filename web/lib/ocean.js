@@ -1,4 +1,4 @@
-import { hullWaves, doryWake, skiffWake, wakeSpan } from './wake.js'
+import { hullWaves, doryWake, skiffWake, wakeGrid, fineWakeGrid } from './wake.js'
 import { yamaha23, yamahaBadges, skiffSections } from './yamaha.js'
 import { presets, boatAt } from './scenes.js'
 import { bowHistory, quadrature } from './bow.js'
@@ -231,7 +231,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     crestScale
   function draw(shader, dest, props = {}, mesh = false) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, dest?.fb || null)
-    gl.viewport(0, 0, dest?.w || canvas.width, dest?.h || canvas.height)
+    gl.viewport(dest?.x ?? 0, 0, dest?.w || canvas.width, dest?.h || canvas.height)
     gl.useProgram(shader.p)
     let unit = 0
     for (const [type, name, loc] of shader.uniforms) {
@@ -467,7 +467,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       hullPose: noiseMap,
       skiffShape: noiseMap,
       wakeMap: emptyWake,
-      wakeGrid: [0, 0, wakeSpan],
+      wakeGrid,
+      fineGrid: boatEnabled ? fineWakeGrid(yacht) : wakeGrid,
       ...(p.motorBoat ? skiffWake : doryWake),
       yacht, boatEnabled, course,
       decals: noiseMap,
@@ -595,7 +596,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
       stage?.('Hull motion')
       Object.assign(params, history(t, primary, params.course))
       stage?.('Hull waves')
-      Object.assign(params, waves())
+      Object.assign(params, waves(params.fineGrid))
     }
     // Waves reach no higher than this, so from further up it does not matter where they stand.
     const low = !inspect && params.height < 14

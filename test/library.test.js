@@ -8,7 +8,7 @@ import {
 import { yamaha23, skiffSections } from '../web/lib/yamaha.js'
 import { calibration } from '../web/lib/calibration.js'
 import { rate, sampleCourse } from '../web/lib/bow.js'
-import { doryWake, skiffWake, pressureSources } from '../web/lib/wake.js'
+import { doryWake, skiffWake, pressureSources, fineWakeGrid } from '../web/lib/wake.js'
 import { resources } from '../web/lib/resources.js'
 import { chapters } from '../web/guide-text.js'
 
@@ -219,6 +219,27 @@ test('a sudden stop never changes the speed or position of an old wave source', 
     assert.equal(history[offset - 1], 0)
     assert.ok(Math.abs((sample.tick - sample.phase) / rate - t) < 1e-12)
   }
+})
+
+test('the fine wake follows the hull between history ticks and stays put after a stop', () => {
+  const scene = createScene('boats')
+  scene.motorSpeed = 11.5
+  const stop = 5.137
+  setBoatSpeed(scene, stop, 0)
+  // In hull coordinates the grid centre should stay the same distance
+  // astern, even through a turn and a wrap of the heading.
+  const gridAt = t => fineWakeGrid(boatAt(t, scene))
+  const [cx, cz] = gridAt(0)
+  const aft = Math.hypot(cx, cz)
+  for (let t = 0; t < stop; t += 1 / 120) {
+    const [x, z, heading] = boatAt(t, scene)
+    const [u, v, span] = gridAt(t)
+    assert.ok(Math.abs(x - u - aft * Math.sin(heading)) < 1e-10)
+    assert.ok(Math.abs(z - v - aft * Math.cos(heading)) < 1e-10)
+    for (const { pressure: [bow, stern] } of [doryWake, skiffWake])
+      assert.ok(Math.max(Math.abs(aft + bow), Math.abs(aft + stern)) < span / 2)
+  }
+  assert.deepEqual(gridAt(stop + 4), gridAt(stop))
 })
 
 test('unsupported contexts fail before allocating, and allocations are released once', async () => {
