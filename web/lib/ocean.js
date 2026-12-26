@@ -433,7 +433,10 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
     }
     task.onerror = task.onmessageerror = cancel
     try {
-      task.postMessage(next)
+      // A host-owned WebGL texture cannot cross a worker boundary. The
+      // wave spectrum only needs water parameters, never the cloud guide.
+      const { cloudMoisture, ...water } = next
+      task.postMessage(water)
     } catch {
       cancel()
     }

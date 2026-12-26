@@ -45,7 +45,18 @@ test('offscreen layers project the volume and respond to weather edits', { skip:
         return data
       }
       const render = () => ocean.render(5, scene, { target, width: 256, height: 256 })
+      // A guide is already attached during preparation. Verify that the
+      // spectrum worker can still receive a structured clone of its input.
+      scene.cloudMoisture = { texture: texture(1), span: 180 }
+      let posted = false
+      const post = Worker.prototype.postMessage
+      Worker.prototype.postMessage = function (...args) {
+        post.apply(this, args)
+        posted = true
+      }
       await ocean.prepare(scene)
+      Worker.prototype.postMessage = post
+      delete scene.cloudMoisture
       const first = render()
       const color = new Uint8Array(4)
       gl.bindFramebuffer(gl.FRAMEBUFFER, target.fb)
@@ -75,12 +86,13 @@ test('offscreen layers project the volume and respond to weather edits', { skip:
       const normal = ocean.render(5, createScene('daytime'))
       ocean.dispose()
       return {
-        maxError, count, before, dry, wet, dimensions, clear, color: Array.from(color),
+        posted, maxError, count, before, dry, wet, dimensions, clear, color: Array.from(color),
         stale: !!(empty.deck || empty.projection || normal.clouds),
         error: gl.getError(), retained: gl.isFramebuffer(target.fb) && gl.isTexture(guide),
       }
     })
     assert.equal(result.error, 0)
+    assert.equal(result.posted, true)
     assert.equal(result.stale, false)
     assert.equal(result.retained, true)
     assert.deepEqual(result.clear, [0, 0, 0, 1])
