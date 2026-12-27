@@ -37,7 +37,7 @@ export async function linkSky(gl, gpu) {
     const s = p.sim,
       turn = p.simHeading * rad
     // The sky is soft, so it needs no more lines than this on a finer screen.
-    const lines = Math.min(h, 1080),
+    const lines = Math.min(h, p.skyLines ?? 1080),
       width = Math.round((w * lines) / h)
     // Build a new sky at once. Its parts otherwise change over some frames.
     const jumped = id + s.sky !== last || t < lastTime - 0.2 || t > lastTime + 2 || p.seek

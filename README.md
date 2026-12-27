@@ -91,6 +91,10 @@ Set `scene.separateClouds = true` to use fixed exposure and composite clouds aft
 | `deck` | Optional 2048² overhead view. RGBA stores the opacity in each quarter of the low cloud layer from bottom to top. |
 | `projection` | Overhead opacity in R and opacity times relative visible height in G. Both mip chains are filtered after integrating each column. |
 
+The separate cloud pass anchors nearby samples to the moving cloud field. It skips empty cells in whole steps so a small camera move preserves the sampling pattern along a ray. When looking up through the low layer, put any higher clouds in the background before applying the low cloud transmission. Reverse the order when looking down from above both layers.
+
+The sky pass defaults to a maximum of 1080 lines. For an offline render at the full target resolution, set `scene.skyLines` to the output height and `scene.cloudScale` to 1. This increases GPU time and memory use.
+
 Enable the two overhead textures with a positive `scene.sim.deckSpan` in km and low clouds enabled. They cover a square centred on the sky origin at `frame.deckTime`, in seconds on the sky clock. Move them with the low wind for `scene.simStart + seconds - frame.deckTime`. Setting `scene.sim.cloudEpoch = scene.simStart` freezes the large shapes for repeatable seeks. Wind and fine detail continue moving. Set `scene.seek = true` for a camera cut, then clear it. For a curved world, supply `scene.camera.zenith` in the sky frame and `scene.camera.lift` in metres above the tangent plane in addition to height above sea level.
 
 An optional `scene.cloudMoisture = { texture, span, revision }` controls local coverage, shadows and the overhead view. Supply a normalized 2D texture on this context, with the origin at its centre, U increasing along +X and V along +Z. The square spans `span` km. Red 128/255 is neutral. Darker areas erode clouds and brighter areas retain more of each cell. Increment `revision` after an in-place change. With a cloud epoch, the guide moves with the wind from that time. Set `scene.sim.lowStreets = 1` to vary patch orientations and bend bands of dry air.

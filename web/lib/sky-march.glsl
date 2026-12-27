@@ -66,6 +66,11 @@ float sunInside(float front,float back,float c){
   even*=(1.-.34*exp(-.5*front)*sat(.7-.6*c))*mix(.42,1.,exp(-.07*front));
   return peak*exp(-front)+.80*wide*exp(-.20*front)+(.30+.14*sat(sun.y))*even;
 }
+// Compress distance for a nearly uniform grid nearby and wider steps in
+// the distance. Both directions are needed to jump over unoccupied cells.
+const float falloffDistance=20.;
+float gridAt(float s){return s/(1.+abs(s)/falloffDistance);}
+float distanceAt(float u){return u/max(1.e-6,1.-abs(u)/falloffDistance);}
 void main(){
   vec2 at=uv+nudge/frameSize;
   vec3 d=viewRay(at);
@@ -111,21 +116,50 @@ void main(){
     // The final sample (j=432) must reach the chosen far limit even
     // when a ray starts inside the volume and grazes the whole layer.
     float stretch=max(5.8e-6,(volumeEnd-44.)/(182.*182.*182.));
+    // Separate layers also need to work on a single frame. Anchor their
+    // samples to the wind frame, so moving the eye along a ray leaves
+    // the same billows under the same integration cells. Far outside the
+    // local region, centre the fine part of the grid back on the eye.
+    bool fine=separate>.5&&dome<.5;
+    float pitch=rate*mix(.014,.018,smoothstep(.0009,.0018,pixel));
+    float phase=0.,cell=0.;
+    int count=steps*4;
+    if(fine){
+      vec3 origin=vec3(cloudFrame(vec2(0.)),eye-lowBase);
+      phase=dot(d.xzy,origin)*(1.-smoothstep(6.,14.,length(origin)));
+      cell=floor(gridAt(a+phase)/pitch);
+      count=int(ceil(gridAt(b+phase)/pitch)-cell);
+    }
     float nextCloud=a,t=a;
-    for(int i=0;i<steps*4;i++){
-      float j=(float(i)+1.)*rate;
-      float tail=max(0.,j-250.);
-      float end=min(b,a+j*first+4.9e-7*j*j*j+stretch*tail*tail*tail);
+    for(int i=0;i<count;i++){
+      if(t>=b)break;
+      float end;
+      if(fine){
+        cell+=1.;
+        end=min(b,distanceAt(cell*pitch)-phase);
+      }else{
+        float j=(float(i)+1.)*rate;
+        float tail=max(0.,j-250.);
+        end=min(b,a+j*first+4.9e-7*j*j*j+stretch*tail*tail*tail);
+      }
       float dt=end-t;
-      if(dt<1.e-5)break;
-      float s=t+dt*ign;
+      if(dt<=0.)continue;
+      float s=t+dt*(fine?.5:ign);
       t=end;
       if(s<nextCloud)continue;
       vec2 here=d.xz*s;
       float h=(climb(eye,mu,s)-lowBase)/lowThick;
-      float clear=clearAt(patchesAt(here),clamp(h,0.,1.))*lowCell;
+      Patches patches=patchesAt(here);
+      float clear=clearAt(patches,clamp(h,0.,1.))*lowCell;
       if(clear>dt){
-        nextCloud=s+.85*clear;
+        float until=s+.85*clear;
+        if(fine){
+          // Skip whole cells only. Jumping to an arbitrary distance
+          // would shift every subsequent sample as this bound changes.
+          if(until>=b)break;
+          cell=max(cell,floor(gridAt(until+phase)/pitch));
+          t=distanceAt(cell*pitch)-phase;
+        }else nextCloud=until;
         continue;
       }
       float dry=dryness(here);
@@ -134,7 +168,7 @@ void main(){
       // touching the lens would otherwise cover the entire picture.
       float focus=smoothstep(.02,.54,s);
       float foot=max(max(s*pixel*1.45,dt*.38),.095*(1.-focus));
-      float rho=lowDensity(here,h,foot,dry);
+      float rho=sampleDensity(patches,here,h,foot,dry);
       rho*=mix(.12,1.,focus)*(1.-smoothstep(.65*volumeEnd,volumeEnd,s));
       if(rho>.002){
         float k=rho*lowDense,deep=inside;
@@ -146,7 +180,7 @@ void main(){
         }
         float wet=1.-sat(dryness(here+sun.xz*lowCell*.8));
         vec4 g=glowAt(patchesAt(here+sun.xz*near),h+up);
-        float front=tau+g.x*wet,back=glowAt(patchesAt(here),h).w*(1.-dry);
+        float front=tau+g.x*wet,back=glowAt(patches,h).w*(1.-dry);
         float hh=lowBase+h*lowThick,ms=(r*dot(zenith,sun)+s*c)/(R0+hh);
         vec3 E=sunlight(hh,ms)*shade;
         vec3 src=E*sunInside(front,back,c);

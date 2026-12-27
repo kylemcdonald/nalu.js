@@ -84,6 +84,10 @@ uniform sampler2D moistureMap;
 uniform vec2 moistureFrame; // span in km and wind time relative to the map
 uniform float lowStreets;
 uniform vec2 lowHome; // the place on the tile where the scene was set
+// World position relative to the origin of the moving weather map, in km.
+vec2 cloudFrame(vec2 at){
+  return at-lowShift-lowHome*(CELLS*lowCell)-lowWind*moistureFrame.y;
+}
 // One tile of cloudscape would repeat across the sky. Away from the start, the sky is laid
 // out in patches, each with the tile moved somewhere else. Where patches meet, both wear
 // thin and whatever is left of either shows, so there is no seam. This only removes cloud
@@ -150,8 +154,7 @@ float dryness(vec2 at){
   // A host can place weather in the same frame as the cloud columns.
   // Only erode existing cells, preserving their distance bounds.
   if(moistureFrame.x>0.){
-    vec2 world=at-lowShift-lowHome*(CELLS*lowCell)-lowWind*moistureFrame.y;
-    vec2 uv=world/moistureFrame.x;
+    vec2 uv=cloudFrame(at)/moistureFrame.x;
     float fade=1.-smoothstep(.45,.5,max(abs(uv.x),abs(uv.y)));
     float amount=textureLod(moistureMap,uv+.5,0.).r;
     dry=max(0.,dry+fade*(128./255.-amount)*2.7);
