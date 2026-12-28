@@ -262,15 +262,21 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
   gl.disable(gl.DEPTH_TEST)
   gl.disable(gl.BLEND)
   const pair = (w, h, o) => [texture(w, h, o), texture(w, h, o)]
+  // The air as it looks from one height.
+  const outlook = () => ({ clear: pair(128, 160), depth: pair(48, 96, { depth: 32 }), reach: texture(64, 96), ambient: texture(2, 1) })
+  const seenFrom = (o) => ({
+    airMap: o.clear[0], hazeMap: o.clear[1], airDepth: o.depth[0], hazeDepth: o.depth[1], reachMap: o.reach, ambientMap: o.ambient,
+  })
   const tables = {
     pass: pair(256, 64),
     sun: texture(256, 64),
     multi: pair(48, 32),
-    clear: pair(128, 160),
-    depth: pair(48, 96, { depth: 32 }),
-    reach: texture(64, 96),
-    ambient: texture(2, 1),
+    ...outlook(),
   }
+  // The sea mirrors the sky that stands over it, not the one around a camera high in the air.
+  // This is how high, in km, the dome for it is drawn, and the air from there once needed.
+  const SEA = 0.004
+  let below, belowKey
   const weather = texture(1024, 1024, { mip: true, wrap: gl.REPEAT })
   const dryMap = texture(1024, 1024, { wrap: gl.REPEAT, format: gl.RG16F })
   const billows = !cumulus && texture(volume, volume, { depth: volume, format: gl.RGBA8, mip: true, wrap: gl.REPEAT })
@@ -300,12 +306,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     'rayleigh': rayleigh,
     ozone,
     sunTable: tables.sun,
-    airMap: tables.clear[0],
-    hazeMap: tables.clear[1],
-    airDepth: tables.depth[0],
-    hazeDepth: tables.depth[1],
-    reachMap: tables.reach,
-    ambientMap: tables.ambient,
+    ...seenFrom(tables),
     passA: tables.pass[0],
     passB: tables.pass[1],
     multiA: tables.multi[0],
@@ -425,6 +426,12 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
   const AIR = ['sunElevation', 'haze', 'hazeColour', 'hazeHeight', 'hazeForward', 'hazeWhite', 'ozone', 'seaAlbedo']
   const ICE = ['iceBend', 'iceTrail', 'iceTile']
   let airKey, eyeKey, iceKey, sceneKey, shadowAt
+  function look(o, from) {
+    draw('clear', o.clear, from)
+    for (let k = 0; k < 32; k++) draw('depth', o.depth, { ...from, slice: k }, { layer: k })
+    draw('reached', [o.reach], from)
+    draw('ambient', [o.ambient], from)
+  }
   function prepare(p, u, stage) {
     const key = AIR.map((k) => p[k]).join(),
       eyes = key + '/' + Math.round(200 * Math.log(u.eye))
@@ -439,11 +446,14 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     }
     if (eyes !== eyeKey) {
       stage?.('Atmosphere and ice')
-      draw('clear', tables.clear)
-      for (let k = 0; k < 32; k++) draw('depth', tables.depth, { slice: k }, { layer: k })
-      draw('reached', [tables.reach])
-      draw('ambient', [tables.ambient])
+      look(tables, {})
       eyeKey = eyes
+    }
+    if (u.eye > SEA && belowKey !== airKey) {
+      stage?.('Atmosphere and ice')
+      below ??= outlook()
+      look(below, { eye: SEA, ...seenFrom(below) })
+      belowKey = airKey
     }
     const ice = ICE.map((k) => p[k]).join()
     if (ice !== iceKey) {
@@ -624,10 +634,12 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     transmission = cloudy && u.separate ? filtered : null
     // The dome: all of it after a change, otherwise a sixteenth per frame.
     stage?.('Sky dome')
-    const whole = fresh || renewed || settle > 1 || (u.separate && travel > .15),
+    const away = Math.hypot(spot[0] - pastSpot[0], spot[1] - pastSpot[1])
+    const whole = fresh || renewed || settle > 1 || (u.separate && away > .15),
       parts = whole ? [0] : [turnOf++ % 16],
       split = whole ? 1 : 16
-    const domeSet = { dome: 1, pixel: Math.PI / 512, aspect: [1, 1], pose: [0, 0, 0, 0] }
+    const atSea = u.eye > SEA ? { eye: SEA, ...seenFrom(below) } : {}
+    const domeSet = { ...atSea, dome: 1, pixel: Math.PI / 512, aspect: [1, 1], pose: [0, 0, 0, 0] }
     for (const k of parts) {
       const cut = (x) => [(k * x.w) / split, 0, x.w / split, x.h]
       draw('march', domeLow, { ...domeSet, jitter: 0.5, steps: 56, frameSize: [512, 128], pixel: (2 * Math.PI) / 512 }, { scissor: cut(domeLow[0]) })
@@ -677,7 +689,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     pastSpot = spot
     pastView = [...u.pose, ...u.aspect, 0, 0]
     stage?.('Sky and stars')
-    draw('light', [light])
+    draw('light', [light], atSea)
     draw('scene', [frames.scene], { lowMapped: frames.low[0], pixel })
     if (starCount && u.dark && p.stars > 0)
       draw('stars', [frames.scene], { lowMapped: frames.low[0], pixel, lines: h, clouded: layered ? 1 : 0, nowView: [...u.pose, ...u.aspect, 0, 0] }, { points: starCount })

@@ -271,6 +271,18 @@ vec3 heightMap(float h,float span){
   float u=.5+.5*h/length(vec2(h,span));
   return mix(mix(vec3(.025,.103,.202),vec3(.081,.56,.6),sat(2.*u)),vec3(1.,.936,.68),sat(2.*u-1.));
 }
+// Light the air scatters in front of the sea. Toward the horizon it meets the sky there. Air
+// over nearer water is lit from all around, so single clouds on the horizon leave no mark on it.
+vec3 hazeLight(float a,float wide){
+  vec3 light=skyLight(a,.012,4.);
+  if(wide<=0.)return light;
+  vec3 sum=vec3(0.);float all=0.;
+  for(int i=-4;i<=4;i++){
+    float x=.11*float(i),w=exp(-x*x/.08);
+    sum+=w*skyLight(a+x,.012,5.8);all+=w;
+  }
+  return mix(light,sum/all,wide);
+}
 void shade(){
   vec3 v=normalize(view);
   float depth=max(-v.y,.00001);
@@ -544,13 +556,14 @@ void shade(){
   // The horizon shows what air scatters for each angle from the sun. A ray
   // that looks down takes the light of the bearing with its own angle.
   float turned=acos(clamp(dot(v,sun())/max(.05,cos(sunH)),-1.,1.));
+  float wide=smoothstep(.002,.035,depth)*smoothstep(.002,.01,thick);
   vec3 air;
   if(sunH>0.){
     float right=smoothstep(-.12,.12,v.x*cos(sunX)-v.z*sin(sunX));
     air=vec3(0.);
-    if(right>0.)air+=right*skyLight(sunX+turned,.012,4.);
-    if(right<1.)air+=(1.-right)*skyLight(sunX-turned,.012,4.);
-  }else air=skyLight(az(v),.012,4.);
+    if(right>0.)air+=right*hazeLight(sunX+turned,wide);
+    if(right<1.)air+=(1.-right)*hazeLight(sunX-turned,wide);
+  }else air=hazeLight(az(v),wide);
   lit=mix(lit,air,thick);
   if(aboveClouds){vec4 low=textureLod(waterLayer,gl_FragCoord.xy/size,0.);lit=lit*low.a+simCamera(low.rgb);}
   vec3 col=255.*encode(lit);
