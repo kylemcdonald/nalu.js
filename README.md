@@ -180,10 +180,12 @@ Earlier `sailing` and `speedboat` scene names still select their respective hull
 
 `wakeTurbulence` defaults to 1. Set it to 0 for smooth crests or raise it to 2 for rougher water. Setting `foam` to 0 hides the foam and spray while retaining the physical wake in the height and normal views.
 
-## Development and credits
+## Development, license and credits
 
 `npm test` runs the library tests. `npm pack --dry-run` lists the runtime distribution. The demo, guide and tests stay outside the package.
 
 The four calibrations are exported by [nalu.js-analyzer](https://github.com/kylemcdonald/nalu.js-analyzer). The renderer runs independently of the recordings, Python and model weights.
+
+The code is available under the [MIT License](LICENSE).
 
 The Milky Way texture is derived from [NOIRLab/NSF/AURA/E. Slawik/M. Zamani](https://noirlab.edu/public/images/noirlab2430b/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Stars come from the Yale Bright Star Catalogue.

@@ -2,6 +2,7 @@
   "name": "nalu.js",
   "version": "0.1.0",
   "description": "Real-time WebGL 2 ocean, sky and hull interaction",
+  "license": "MIT",
   "type": "module",
   "private": true,
   "exports": "./web/lib/nalu.js",
