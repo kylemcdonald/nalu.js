@@ -4,6 +4,7 @@ uniform float blur, exposure, sensorWidth, lensBlur, vignette;
 uniform float displayHlg,falloff;
 uniform sampler2D displayLut;
 uniform sampler2D bloomMap;
+uniform float vivid; // saturation, relative to what the sky was made with
 uniform float bloom,rods; // how much of the spread light to add; how far night has taken colour from the eye
 // Keep the beam on the GPU. Reading it back to tint bloom forced the
 // browser to finish drawing the sky before it could submit the water.
@@ -105,11 +106,17 @@ void main(){
     if(night>0.)color.rgb=mix(color.rgb,dot(color.rgb,vec3(.11,.62,.27))*vec3(.94,1.,1.12),.93*night);
     color.rgb*=stop;
   }
+  if(!horizontal&&vivid!=1.){
+    float grey=dot(color.rgb,LUMA);
+    color.rgb=inGamut(grey+(color.rgb-grey)*vivid);
+  }
   vec3 linearLight=color.rgb;
   if(response>.5)color.rgb=encode(linearLight);
   if(horizontal){frag=vec4(color.rgb,0.);return;}
   vec3 col=min(color.rgb,vec3(1.));
-  float corner=vignette*dot(p/vec2(530.,475.),p/vec2(530.,475.));
+  // A picture wider than 16:9 spreads the same shade over its width.
+  vec2 off=p*vec2(min(1.,16.*size.y/(9.*size.x)),1.)/vec2(530.,475.);
+  float corner=vignette*dot(off,off);
   col*=exposure*max(.42,1.-falloff*corner);
   if(displayHlg>0.)col=mix(col,shown(col),displayHlg);
   // Stable sub-LSB dither rather than animated grain.

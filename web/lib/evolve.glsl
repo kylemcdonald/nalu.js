@@ -1,9 +1,10 @@
 uniform sampler2D seed;
-uniform float seedTime;
+uniform float seedTime; // seconds into the present epoch
+uniform int epoch;
 out vec4 frag;
 vec2 wave(ivec2 st){
-  vec3 s=texelFetch(seed,st,0).xyz;
-  float a=s.z*seedTime;
+  vec4 s=texelFetch(seed,st,0);
+  float a=s.z*seedTime+turnedBy(s.w,epoch);
   return mat2(cos(a),-sin(a),sin(a),cos(a))*s.xy;
 }
 void main(){

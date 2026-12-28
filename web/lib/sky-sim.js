@@ -276,7 +276,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
   // The sea mirrors the sky that stands over it, not the one around a camera high in the air.
   // This is how high, in km, the dome for it is drawn, and the air from there once needed.
   const SEA = 0.004
-  let below, belowKey
+  let below, belowKey, level = tables
   const weather = texture(1024, 1024, { mip: true, wrap: gl.REPEAT })
   const dryMap = texture(1024, 1024, { wrap: gl.REPEAT, format: gl.RG16F })
   const billows = !cumulus && texture(volume, volume, { depth: volume, format: gl.RGBA8, mip: true, wrap: gl.REPEAT })
@@ -297,7 +297,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
   const surfaceSpan = 40
   let directMap, filtered, transmission
   let deck, projection, deckKey, lastMoisture, deckTime
-  const light = texture(3, 1)
+  const light = texture(12, 1)
   const maps = { milkyWay: texture(1, 1, { format: gl.R8 }) }
   const dome = texture(1024, 256, { mip: true, wrap: gl.REPEAT, wrapT: gl.CLAMP_TO_EDGE })
   const domeLow = [texture(512, 128, { wrap: gl.REPEAT, wrapT: gl.CLAMP_TO_EDGE }), texture(512, 128)]
@@ -345,6 +345,8 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
       a = p.sunAzimuth * rad
     const haze = LAMBDA.map((l) => (p.haze * (l / 0.55) ** -p.hazeColour) / p.hazeHeight)
     const wind = (speed, from) => turnTo(speed / 1000, speed / 1000, from)
+    // How far each layer has moved. A shader could not hold a long time finely enough.
+    const drift = (speed, from) => wind(speed, from).map((v) => v * t)
     const x = (camera.x ?? 0) / 1000,
       z = (camera.z ?? 0) / 1000,
       from = ([a, b]) => [a - x, b - z] // everything is placed relative to the eye
@@ -379,7 +381,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
       iceHalo: p.iceHalo,
       iceTile: p.iceTile,
       iceShift: from(p.iceShift),
-      iceWind: wind(p.iceWind, p.iceWindTo),
+      iceDrift: drift(p.iceWind, p.iceWindTo),
       iceBend: p.iceBend,
       iceTrail: p.iceTrail / p.iceTile,
       iceFine: p.iceFine,
@@ -393,7 +395,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
       sheetSize: p.sheetSize,
       sheetBreak: p.sheetBreak,
       sheetShift: from(p.sheetShift),
-      sheetWind: wind(p.sheetWind, p.sheetWindTo),
+      sheetDrift: drift(p.sheetWind, p.sheetWindTo),
       lowBase: p.lowBase,
       lowThick: p.lowThick,
       lowCover: p.low ? p.lowCover : 0,
@@ -408,6 +410,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
       lowShift: from(p.lowShift),
       lowHome: p.lowShift.map((v) => -v / (CELLS * p.lowCell)),
       lowWind: wind(p.lowWind, p.lowWindTo),
+      lowDrift: drift(p.lowWind, p.lowWindTo),
       edgeAt: p.edgeAt - x * Math.sin(p.edgeBearing * rad) - z * Math.cos(p.edgeBearing * rad),
       lowLife: p.lowLife * 60,
       lowWisp: p.lowWisp,
@@ -455,6 +458,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
       look(below, { eye: SEA, ...seenFrom(below) })
       belowKey = airKey
     }
+    level = u.eye > SEA ? below : tables
     const ice = ICE.map((k) => p[k]).join()
     if (ice !== iceKey) {
       stage?.('Atmosphere and ice')
@@ -503,7 +507,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
   function tend(p, u, now, stage) {
     // A seekable flight can lock the large cloud shapes to a fixed epoch.
     // The wind, small billows and shadows still use the actual time.
-    if (p.cloudEpoch != null) u = { ...u, clock: p.cloudEpoch }
+    if (p.cloudEpoch != null) u = { ...u, clock: p.cloudEpoch, lowDrift: u.lowWind.map((v) => v * p.cloudEpoch) }
     const shape = SHAPE.map((k) => p[k]).join(),
       lit = LIGHT.map((k) => p[k]).join()
     const older = Math.abs(u.clock - bornAt) > 0.6 * p.lowLife
@@ -638,7 +642,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     const whole = fresh || renewed || settle > 1 || (u.separate && away > .15),
       parts = whole ? [0] : [turnOf++ % 16],
       split = whole ? 1 : 16
-    const atSea = u.eye > SEA ? { eye: SEA, ...seenFrom(below) } : {}
+    const atSea = level === below ? { eye: SEA, ...seenFrom(below) } : {}
     const domeSet = { ...atSea, dome: 1, pixel: Math.PI / 512, aspect: [1, 1], pose: [0, 0, 0, 0] }
     for (const k of parts) {
       const cut = (x) => [(k * x.w) / split, 0, x.w / split, x.h]
@@ -689,26 +693,40 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     pastSpot = spot
     pastView = [...u.pose, ...u.aspect, 0, 0]
     stage?.('Sky and stars')
-    draw('light', [light], atSea)
+    draw('light', [light], atSea, { scissor: [0, 0, 3, 1] })
+    draw('light', [light], {}, { scissor: [3, 0, 9, 1] })
     draw('scene', [frames.scene], { lowMapped: frames.low[0], pixel })
     if (starCount && u.dark && p.stars > 0)
-      draw('stars', [frames.scene], { lowMapped: frames.low[0], pixel, lines: h, clouded: layered ? 1 : 0, nowView: [...u.pose, ...u.aspect, 0, 0] }, { points: starCount })
+      draw('stars', [frames.scene], { clock: t % 1024, lowMapped: frames.low[0], pixel, lines: h, clouded: layered ? 1 : 0, nowView: [...u.pose, ...u.aspect, 0, 0] }, { points: starCount })
     shared = base
     return frames.scene
   }
-  // Mean light of the clear sky, for an exposure that follows the hour. Climbing alone
-  // does not change it: the sky overhead darkens, but the clouds and sea below do not.
-  let meterKey, meterAir, meterValue, climbed = 1
-  function meter() {
-    if (meterKey !== eyeKey) {
-      const [r, g, b] = read(tables.ambient, 0, 0, 1, 1)
-      const seen = (0.2126 * r + 0.7152 * g + 0.0722 * b) / boost + NIGHT
-      climbed = meterAir === airKey ? meterValue / Math.max(seen, 1e-9) : 1
-      meterValue = seen * climbed
-      meterAir = airKey
-      meterKey = eyeKey
+  // The light of the clear sky as p describes it, seen from the sea: the mean of the sky, and all
+  // that falls on level ground, the sun's too, as an even sky that gives as much. The exposure
+  // follows it. If the sky holds other air than p, its tables are worked out aside.
+  let gaugeKey, gauged, aside
+  function gauge(p) {
+    const key = AIR.map((k) => p[k]).join()
+    if (key === gaugeKey) return gauged
+    gl.bindVertexArray(vao)
+    const u = { ...uniforms({ ...skyDefaults, ...p }, 0, { height: 1000 * SEA, aspect: 1, focal: 1, pitch: 0, roll: 0, spin: 0, level: 270 }), dome: 0 }
+    aside ??= { pass: pair(256, 64), sun: texture(256, 64), multi: pair(48, 32), clear: pair(128, 160), ambient: texture(2, 1) }
+    if (key === airKey) Object.assign(u, seenFrom(level))
+    else {
+      Object.assign(u, {
+        passA: aside.pass[0], passB: aside.pass[1], multiA: aside.multi[0], multiB: aside.multi[1],
+        sunTable: aside.sun, airMap: aside.clear[0], hazeMap: aside.clear[1],
+      })
+      draw('pass', aside.pass, u)
+      draw('sunTable', [aside.sun], { ...u, toRGB })
+      draw('multi', aside.multi, u)
+      draw('clear', aside.clear, u)
     }
-    return meterValue
+    draw('ambient', [aside.ambient], { ...u, albedo: 1 })
+    const v = read(aside.ambient),
+      light = (i) => (0.2126 * v[i] + 0.7152 * v[i + 1] + 0.0722 * v[i + 2]) / boost + NIGHT
+    gaugeKey = key
+    return (gauged = { sky: light(0), all: light(4) })
   }
   function read(tex, x = 0, y = 0, w = tex.w, h = tex.h, layer = 0) {
     buffer([tex], layer)
@@ -718,7 +736,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     return out
   }
   return {
-    gl, render, read, meter, prepareNight, dome, billows, get modelMap() { return built.modelMap }, get glowMap() { return built.glowMap }, get sdfMap() { return built.sdfMap }, get boost() { return boost }, tables, iceMap, shadowMap, weather, dryMap, texture, free, uniforms, light, air: AIR,
+    gl, render, read, gauge, prepareNight, dome, billows, get modelMap() { return built.modelMap }, get glowMap() { return built.glowMap }, get sdfMap() { return built.sdfMap }, get boost() { return boost }, tables, iceMap, shadowMap, weather, dryMap, texture, free, uniforms, light,
     get low() { return frames?.low[0] },
     get deck() { return deckKey && deck },
     get deckTime() { return deckKey && deckTime },

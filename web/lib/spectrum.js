@@ -4,6 +4,14 @@ export const trainTile = 353
 export const microTile = 1.173
 export const microPeak = 0.036
 export const angularFrequency = (k) => Math.sqrt(9.81 * k + 0.000074 * k * k * k)
+// The clock is split into epochs, so that the shaders only ever see a short time. Each wave
+// turns by the same part of a circle in one epoch, kept in whole parts of 2^24.
+export const EPOCH = 64, TURN = 2 ** 24
+export const turnPerEpoch = (omega) => Math.round(((Math.fround(omega) * EPOCH) / (2 * Math.PI)) % 1 * TURN) % TURN
+export function epochOf(seconds) {
+  const n = Math.floor(seconds / EPOCH)
+  return { epoch: ((n % TURN) + TURN) % TURN, within: seconds - n * EPOCH }
+}
 export function randomSequence(seed) {
   return () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) + 0.5) / 4294967296
 }
@@ -12,7 +20,9 @@ export function randomSequence(seed) {
 // several directional bins and short swells at least 12 samples per cycle.
 export function bandTiles(p) {
   const swell = Math.max(8 * p.wavelength, Math.min(p.tiles[2], 20 * p.wavelength))
-  return [p.tiles[0], p.tiles[1], swell]
+  // Few long ripples fit in the usual tile, and the eye finds their repeats at once.
+  const ripple = p.ripples > 0 ? Math.max(p.tiles[1], 14 * p.rippleLength) : p.tiles[1]
+  return [p.tiles[0], ripple, swell]
 }
 
 const tau = 2 * Math.PI
@@ -130,6 +140,7 @@ export function spectrum(p) {
         data[n] = h * Math.cos(phase)
         data[n + 1] = h * Math.sin(phase)
         data[n + 2] = angularFrequency(k)
+        data[n + 3] = turnPerEpoch(data[n + 2])
         power += 0.5 * k * k * h * h
       }
     if (power > 0) {

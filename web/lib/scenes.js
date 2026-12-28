@@ -46,12 +46,18 @@ export function createScene(name = 'daytime') {
   return structuredClone(presets[name])
 }
 
+// A sky as a scene first shows it, before anything about it is changed.
+export function plainSky(base, sky) {
+  if (sky === base.sim.sky) return base.sim
+  const { exposure, response, falloff } = base.sim
+  return { ...skyDefaults, ...weather[sky], sky, exposure, response, falloff }
+}
+
 export function setWeather(scene, sky) {
   if (!Object.hasOwn(weather, sky)) throw new RangeError('Unknown sky: ' + sky)
   const base = presets[scene.name], { place, day, hour, north } = scene.sim
-  const { exposure, response, falloff } = base.sim
   const own = sky === base.sim.sky
-  scene.sim = structuredClone(own ? base.sim : { ...skyDefaults, ...weather[sky], sky, exposure, response, falloff })
+  scene.sim = structuredClone(plainSky(base, sky))
   scene.mirror = structuredClone(own ? base.mirror : neutral)
   scene.glint = own ? base.glint : Math.max(base.glint, 0.6)
   // Respect a clock the caller explicitly set, including its world orientation.

@@ -271,6 +271,16 @@ vec3 heightMap(float h,float span){
   float u=.5+.5*h/length(vec2(h,span));
   return mix(mix(vec3(.025,.103,.202),vec3(.081,.56,.6),sat(2.*u)),vec3(1.,.936,.68),sat(2.*u-1.));
 }
+uniform float highUp,seaOnly;
+flat in vec3 frameLevel[LEVELS];
+// The clear sky level with an eye high above the sea, by the angle from the sun.
+vec3 levelLight(float turned){
+  float x=clamp(sqrt(turned/PI)*float(LEVELS-1),0.,float(LEVELS-1));
+  int i=int(x+.5);
+  float f=x-float(i);
+  vec3 b=frameLevel[i],a=i>0?frameLevel[i-1]:frameLevel[1],c=i<LEVELS-1?frameLevel[i+1]:frameLevel[LEVELS-2];
+  return a*(.5*sq(.5-f))+b*(.75-f*f)+c*(.5*sq(.5+f));
+}
 // Light the air scatters in front of the sea. Toward the horizon it meets the sky there. Air
 // over nearer water is lit from all around, so single clouds on the horizon leave no mark on it.
 vec3 hazeLight(float a,float wide){
@@ -375,7 +385,14 @@ void shade(){
   vec4 windSea=windField(dispMap0,world,lod-log2(tiles.x),cells)*drawn;
   vec2 capillary=world-advection*windSea.xz;
   float rippleLod=windLod;
-  vec4 B=filtered(slopeMap1,transpose(rot)*capillary,transpose(rot)*stepUV,rippleLod,tiles.y);
+  vec2 ripplePos=transpose(rot)*capillary;
+  vec4 B=filtered(slopeMap1,ripplePos,transpose(rot)*stepUV,rippleLod,tiles.y);
+  // From high up many tiles of ripples show at once. Once a pixel spans a tile it shows none.
+  float seen=aloft(tiles.y,tiles.y)*(1.-smoothstep(-3.,-1.,rippleLod-log2(tiles.y)));
+  if(seen>0.){
+    Untiled loose=scatter(ripplePos,tiles.y,seen,loosen);
+    B=scattered(slopeMap1,B,loose,ripplePos,transpose(rot)*stepUV,rippleLod,tiles.y,basis*rot);
+  }
   // Unresolved wind waves still break up the long reflections across
   // the ray. Take samples at real ranges, spaced geometrically so each
   // covers a similar fraction of the apparent depth of the water.
@@ -510,8 +527,13 @@ void shade(){
   vec2 between=unseen(slopeMap0,world,tiles.x,cellLod-log2(tiles.x),basis,cells)*wind*wind+max(coarseB.zw-ub*ub,vec2(0.))*amp*amp-max(moment,vec2(0.));
   // Once a pixel averages whole waves this is the small difference of two samples, which is
   // noise. Take the same share of the smooth total instead.
-  between=mix(max(between,vec2(0.)),.75*moment,1.-drawn);
-  moment*=mix(1.,.25,1.-drawn);
+  // Steep small waves spread too wide for one tilted normal: it would draw the far sea as a
+  // band of its own. Leave more of them to the spread, as nearer by, and all of them for the sun.
+  float steepness=smoothstep(.015,.05,moment.x+moment.y);
+  float hidden=mix(.75,.3,steepness);
+  between=mix(max(between,vec2(0.)),hidden*moment,1.-drawn);
+  moment*=mix(1.,1.-hidden,1.-drawn);
+  vec3 level=n;
   vec2 sight=turn(-sunX)*normalize(v.xz+vec2(0.,1.e-6));
   n=visibleFacet(v,n,dot(max(between,vec2(0.)),sight*sight));
   vec2 spread=vec2(dot(moment,sight*sight),dot(moment,sight.yx*sight.yx))+.5*baseRoughness2;
@@ -546,7 +568,8 @@ void shade(){
   if(sunNow().g>0.){
     // Occlusion narrows the distribution of facets that can reflect
     // the sun once the wind sea is smaller than a pixel.
-    lit+=visible*sunlit(v,n,variance*(1.-.53*(1.-drawn)));
+    float apart=steepness*(1.-drawn);
+    lit+=visible*sunlit(v,apart>0.?normalize(mix(n,level,apart)):n,variance*(1.-.53*(1.-steepness)*(1.-drawn)));
   }
 #ifndef WATER_ENVIRONMENT
   if(boatEnabled)lit=churn(lit,view+vec3(boat.x,height,boat.y),froth,n,r);
@@ -555,19 +578,23 @@ void shade(){
   float thick=1.-exp(-range*.0016*fogReach);
   // The horizon shows what air scatters for each angle from the sun. A ray
   // that looks down takes the light of the bearing with its own angle.
-  float turned=acos(clamp(dot(v,sun())/max(.05,cos(sunH)),-1.,1.));
+  // A sun below the horizon counts as on it. Bearings alone would meet in a point straight down.
+  float up=max(sunH,0.);
+  float turned=acos(clamp((dot(v.xz,vec2(sin(sunX),cos(sunX)))*cos(up)+v.y*sin(up))/max(.05,cos(up)),-1.,1.));
   float wide=smoothstep(.002,.035,depth)*smoothstep(.002,.01,thick);
-  vec3 air;
-  if(sunH>0.){
-    float right=smoothstep(-.12,.12,v.x*cos(sunX)-v.z*sin(sunX));
-    air=vec3(0.);
-    if(right>0.)air+=right*hazeLight(sunX+turned,wide);
-    if(right<1.)air+=(1.-right)*hazeLight(sunX-turned,wide);
-  }else air=hazeLight(az(v),wide);
+  float right=smoothstep(-.12,.12,v.x*cos(sunX)-v.z*sin(sunX));
+  vec3 air=vec3(0.);
+  if(right>0.)air+=right*hazeLight(sunX+turned,wide);
+  if(right<1.)air+=(1.-right)*hazeLight(sunX-turned,wide);
+  // Far above the sea the sky at eye level is not the one the water mirrors.
+  if(highUp>0.)air=mix(air,levelLight(turned),highUp);
   lit=mix(lit,air,thick);
   if(aboveClouds){vec4 low=textureLod(waterLayer,gl_FragCoord.xy/size,0.);lit=lit*low.a+simCamera(low.rgb);}
   vec3 col=255.*encode(lit);
-  if(edge<1.)col=mix(255.*sky(a,0.,0.),col,edge);
+  // Among or over clouds the sky at the horizon is not the one seen from the water, and mixing
+  // that in would draw a line. The air has already brought the two colours together there.
+  float blend=max(edge,seaOnly);
+  if(blend<1.)col=mix(255.*sky(a,0.,0.),col,blend);
   frag=vec4(max(col/255.,vec3(0)),min(SPOT,sunSpot));
   if(debugView>0.){
     // Debug pane: show one intermediate quantity of the surface model.

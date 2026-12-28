@@ -2,7 +2,7 @@
 // energetic modes at hull scale and reject the shortest capillary waves.
 // Each probe evaluates the past sea at its own position and time. This
 // also reconstructs the wake before frame zero and after a seek.
-import { N } from './spectrum.js'
+import { N, epochOf } from './spectrum.js'
 export const rate = 36, duration = 12
 // Include the filter history for the oldest impact.
 const count = 1536, samples = (duration + 2) * rate
@@ -34,16 +34,17 @@ export function quadrature(seed, tiles) {
         // Each probe samples the same local frame as the mesh.
         // Offset phases to account for FFT texel centres.
         const phase = Math.atan2(seed[n + 1], seed[n]) - ((x + z) * tiles[c]) / (2 * N)
-        entries.push([x, z, omega, phase, weight, c === 2 ? 1 : 0])
+        entries.push([x, z, omega, phase, weight, c === 2 ? 1 : 0, seed[n + 3]])
       }
   }
   entries.sort((a, b) => b[4] - a[4])
   const data = new Float32Array(8 * count)
   for (let i = 0; i < Math.min(count, entries.length); i++) {
-    const [x, z, omega, phase, weight, swell] = entries[i]
+    const [x, z, omega, phase, weight, swell, turn] = entries[i]
     data.set([x, z, omega, phase], 4 * i)
     data[4 * (i + count)] = weight
     data[4 * (i + count) + 1] = swell
+    data[4 * (i + count) + 2] = turn
   }
   return data
 }
@@ -63,14 +64,15 @@ export function bowHistory(gl, map, target, program, draw) {
     gl.bindTexture(gl.TEXTURE_2D, tex)
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.FLOAT, v)
   }
-  return (t, sea, course) => {
+  return (t, sea, course, waveEpoch) => {
     if (sea.modes !== lastSeed) {
       upload(modes, count, 2, sea.probes)
       lastSeed = sea.modes
     }
     const { tick, phase } = sampleCourse(values, t, course)
     upload(path, samples, 1, values)
-    draw(soundings, partial, { voyage: path, historyTick: tick, historyRate: rate, frequencies: modes, groupSize: count / groups })
+    const { epoch, within } = epochOf(tick / rate + waveEpoch)
+    draw(soundings, partial, { voyage: path, historyEpoch: epoch, historyTime: within, historyRate: rate, frequencies: modes, groupSize: count / groups })
     draw(reduce, water, { partial: partial.tex })
     draw(hull, response, { soundings: water.tex, voyage: path, historyRate: rate })
     return { bowState: response.tex, voyage: path, historyPhase: phase, historyRate: rate }

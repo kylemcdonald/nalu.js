@@ -140,8 +140,33 @@ void main(){
   float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
   ign=separate>.5?mix(.5,ign,.52):fract(ign+jitter);
   float r=R0+max(eye,.0002);
+  // From below the clouds these rays only serve the sky. The last ones, just under the horizon,
+  // look at the horizon too: cut short by the sea they would leave a bright line along it.
+  if(dome<.5&&separate<.5&&(lowCover<=0.||eye<lowBase)){
+    mu=max(mu,-sin(dip())+1.e-5);
+    air.xz*=sqrt((1.-mu*mu)/max(dot(air.xz,air.xz),1.e-12));
+    air.y=mu;
+    d=air;
+  }
   float sea=toSea(r,mu),far=sea>=0.?sea:1e5;
+  // Where the ray meets the sheet, and the share of light that comes through it.
+  float sheetAt=1e6,through=1.;
+  if(sheetDepth>0.&&eye<sheetHeight&&sea<0.){
+    sheetAt=leave(r,mu,R0+sheetHeight);
+    float up=max((r*mu+sheetAt)/(R0+sheetHeight),.03);
+    through=exp(-sheetAmount(d.xz*sheetAt,sheetAt*pixel/max(up,.15))/up);
+  }
+  bool over=lowBase+.5*lowThick>sheetHeight; // low clouds raised above the sheet
   vec3 light=vec3(0.);float left=1.,where=0.,weight=0.;
+  // The stretch of air that clouds may shade, in steps that widen with distance, and how much
+  // the clouds in each step hide of what lies behind them.
+  const int SHADED=18;
+  float shadeEnd=0.,hides[SHADED+1];
+  for(int i=0;i<=SHADED;i++)hides[i]=0.;
+  if(shafts>0.&&(lowCover>0.||sheetDepth>0.)){
+    float top=max(lowCover>0.?lowBase+.5*lowThick:0.,sheetDepth>0.?sheetHeight:0.);
+    if(eye<top)shadeEnd=min(min(far,leave(r,mu,R0+top)),REACH);
+  }
   bool some=lowCover>0.;
   // The part of the ray inside the shell that holds the clouds.
   float a=0.,b=0.;
@@ -162,6 +187,7 @@ void main(){
   if(some){
     float c=dot(d,sun),shade=sheetDirect(),glint=dropPhase(c);
     float sheet=smoothstep(0.,1.,sheetDepth);
+    if(over&&sheetDepth>0.){shade=1.;sheet=0.;}
     vec3 above=mix(skyMean(),sheetGlow(),sheet*(1.-sat(sheetBreak*1.4)));
     vec3 below=seaMean()*mix(1.,.5,sat(lowCover))*mix(1.,1.3*diffused(sheetDepth),sheet*(1.-sat(sheetBreak*1.4)));
     // Anchor the grid to distance along the ray. Stretching it to fit the
@@ -255,29 +281,37 @@ void main(){
         vec3 add=src*(1.-keep);
         light+=left*(add*reach(air,s)+(1.-keep)*airlight(air,s));
         where+=left*(1.-keep)*s;weight+=left*(1.-keep);
+        if(shadeEnd>0.)hides[min(SHADED,int(float(SHADED)*sqrt(s/shadeEnd)))]+=left*(1.-keep);
         left*=keep;
         if(left<.008){left=0.;break;}
       }
     }
   }
   float cloudAt=weight>1e-4?where/weight:min(a>0.?a:far,120.);
+  // Clouds above the sheet show only where it lets light through.
+  if(over){
+    light*=through;left=1.-(1.-left)*through;
+    for(int i=0;i<=SHADED;i++)hides[i]*=through;
+  }
   // Air in shade scatters less. Walk the ray and take away what the clouds hold back.
   vec3 lost=vec3(0.);
-  if(shafts>0.&&(lowCover>0.||sheetDepth>0.)){
-    float top=max(lowCover>0.?lowBase+.5*lowThick:0.,sheetDepth>0.?sheetHeight:0.);
-    float end=eye<top?min(far,leave(r,mu,R0+top)):0.;
-    end=min(end,REACH);
+  if(shadeEnd>0.){
     vec3 before=vec3(0.);
-    for(int i=0;i<18;i++){
-      float x1=(float(i)+1.)/18.,t1=end*x1*x1,x=(float(i)+ign)/18.,t=end*x*x;
+    float under=underSheet(),seen=1.,ends=float(SHADED);
+    // A separate layer carries premultiplied radiance. Air in the
+    // unobstructed background belongs to the host. Subtracting its
+    // shadow here would darken even transparent cloud edges. The same
+    // goes for the sea seen from among the clouds, which has its own air
+    // and is drawn as a plane, up to the level of the eye.
+    float host=dome<.5&&(separate>.5||(lowCover>0.&&eye>=lowBase&&d.y<0.))?left:0.;
+    for(int i=0;i<SHADED;i++){
+      float x1=(float(i)+1.)/ends,t1=shadeEnd*x1*x1,x=(float(i)+ign)/ends,t=shadeEnd*x*x;
       vec3 now=airlight(air,t1);
       vec3 p=vec3(0.,r,0.)+d*t;
-      // A separate layer carries premultiplied radiance. Air in the
-      // unobstructed background belongs to the host. Subtracting its
-      // shadow here would darken even transparent cloud edges.
-      float front=sat((sqrt(cloudAt/max(end,1.e-6))-x1)*18.+1.);
-      float seen=separate>.5&&dome<.5?front*(1.-left):(t>cloudAt?left:1.);
-      lost+=seen*max(now-before,0.)*(1.-lit(p,climb(eye,mu,t),.25+t*.01));
+      // Only the air in front of a cloud was added to the picture.
+      float shown=max(seen-.5*hides[i]-host,0.)*(t>sheetAt?through:1.);
+      seen-=hides[i];
+      lost+=shown*max(now-before,0.)*(1.-lit(p,climb(eye,mu,t),max(.25+t*.01,.2*x*shadeEnd/ends),under));
       before=now;
     }
   }

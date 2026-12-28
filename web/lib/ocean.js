@@ -6,8 +6,10 @@ import { capeDory } from './dory.js'
 import { uploadBoat } from './boat-mesh.js'
 import { resources } from './resources.js'
 import { linkSky, underSky } from './sky-link.js'
-import { N, bandTiles, microTile, trainTile, randomSequence, spectrum } from './spectrum.js'
+import { N, bandTiles, microTile, trainTile, epochOf, randomSequence, spectrum } from './spectrum.js'
 
+const SPAN = 2 ** 20 // metres
+const CLOSEST = 0.3 // metres
 const full = `
 out vec2 uv;
 void main(){
@@ -460,9 +462,14 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
   }
   function resolve(t, id, p) {
     const camera = p.camera
-    const boatEnabled = p.capeDory || p.motorBoat
     const course = (time) => boatAt(time, p)
-    const yacht = boatEnabled ? course(t) : [0, 0, 0, 0]
+    const yacht = p.capeDory || p.motorBoat ? course(t) : [0, 0, 0, 0]
+    const pos = p.followBoat ? camera.pos.map((x, i) => x + yacht[i]) : camera.pos
+    // A shader cannot tell centimetres apart a thousand kilometres out. Count positions from the
+    // nearest corner of a very large grid. The host's own geometry and clouds keep their frame.
+    const origin = pos.map((x) => (waterEnvironment || p.separateClouds ? 0 : SPAN * Math.round(x / SPAN)))
+    // Boats stay near the first corner, far out of sight of all others.
+    const boatEnabled = (p.capeDory || p.motorBoat) && !origin.some(Boolean)
     const params = {
       grazingSlope: 0,
       mirrorBoat: 0,
@@ -484,7 +491,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
       baseRoughness2: p.tail > 0 ? p.baseRoughness2 :
         0.00002 + (p.baseRoughness2 - 0.00002) * (p.ripples / (presets[id].ripples || presets[id].tail || 1)) ** 2,
       dusk: Math.max(0, Math.min(1, p.dusk)),
-      clock: t,
+      clock: t % 32768, // for foam and spray, in steps a shader can still tell apart
       tiles: bandTiles(p),
       swellAngle: p.swellHeading * rad,
       grid,
@@ -493,7 +500,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
       spin: camera.yaw,
       pitch: camera.pitch,
       height: camera.height,
-      boat: p.followBoat ? camera.pos.map((x, i) => x + yacht[i]) : camera.pos,
+      origin,
+      boat: pos.map((x, i) => x - origin[i]),
       loosen: 0.42,
       paintStop: boatEnabled ? 2 ** 1.1 : 1,
       sunX: p.sunX * rad,
@@ -547,10 +555,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     stage?.('Preparation')
     params = resolve(t, id, p)
     loadSeed(primary, p)
-    Object.assign(params, {
-      seed: primary.tex,
-      seedTime: t + params.waveEpoch,
-    })
+    const { epoch, within } = epochOf(t + params.waveEpoch)
+    Object.assign(params, { seed: primary.tex, epoch, seedTime: within })
     crestScale = primary.crest
     Object.assign(params, skyLink.render(id, p, presets[id], t, params, scene.w, scene.h, stage))
     const surface = p.capillaryStrength ? standardFFT : shortFFT
@@ -599,7 +605,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
       }
       params.hullMirror = mirror.tex
       stage?.('Hull motion')
-      Object.assign(params, history(t, primary, params.course))
+      Object.assign(params, history(t, primary, params.course, params.waveEpoch))
       stage?.('Hull waves')
       Object.assign(params, waves(params.fineGrid))
     }
@@ -610,11 +616,11 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
       sound()
     }
     else under = null
-    params.clearance = Math.max(0.12, params.height - (low ? under : 0))
+    params.clearance = Math.max(CLOSEST, params.height - (low ? under : 0))
     params.skim = low ? Math.min(1, Math.max(0, (9 - params.clearance) / 4)) : 0
     params.lowest = 3 * Math.hypot(...primary.crest)
-    // Never under water, whatever the caller asked for.
-    if (low) params.height = Math.max(params.height, under + 0.12)
+    // Never under water, nor so close that the near plane cuts into it, whatever the caller asked for.
+    if (low) params.height = Math.max(params.height, under + CLOSEST)
     if (hull) {
       const { sailing, shadeMap, mirror } = vessel
       gl.enable(gl.DEPTH_TEST)
@@ -673,7 +679,10 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     else if (hull) {
       stage?.('Boat geometry')
       gl.enable(gl.DEPTH_TEST)
+      gl.enable(gl.BLEND)
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA)
       draw(vessel.sailing, scene, {}, hull)
+      gl.disable(gl.BLEND)
       if (p.foam > 0 && p.breaking > 0) {
         stage?.('Spray')
         gl.depthMask(false)
@@ -723,8 +732,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
       roll: params.roll,
       spin: params.spin,
       pitch: params.pitch,
-      pos: [...params.boat],
-      yacht: params.boatEnabled ? params.yacht : null,
+      pos: params.boat.map((x, i) => x + params.origin[i]),
+      yacht: p.capeDory || p.motorBoat ? params.yacht : null,
       height: params.height,
       water: low ? under : 0,
       north: p.north,

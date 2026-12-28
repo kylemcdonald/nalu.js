@@ -2,6 +2,7 @@ in vec3 pWorld;
 in vec3 normalWorld;
 in vec4 pigment;
 in vec3 local;
+in float cover;
 layout(location=0) out vec4 frag;
 #ifdef GEOMETRY
 layout(location=1) out vec4 relief;
@@ -30,6 +31,8 @@ void main(){
   vec3 viewer=vec3(boat.x,mirrorBoat>.5?-height:height,boat.y);
   vec3 v=normalize(viewer-pWorld);
   vec3 n=normalize(normalWorld);
+  // Of a widened wire only the near side counts, or it would cover the picture twice.
+  if(cover<.999&&!gl_FrontFacing)discard;
   if(dot(n,v)<0.)n=-n;
   int finish=int(pigment.a+.5);
   vec3 albedo=pigment.rgb;
@@ -96,7 +99,7 @@ void main(){
     // without a mirror lobe or a subpixel flash from a polished dome.
     vec3 light=skyIrradiance()+directLight()*.32*max(0.,dot(n,sun()));
     vec3 paint=albedo*sqrt(light);
-    frag=vec4(mirrorBoat>.5?paint:fromPaint(paint),mirrorBoat);
+    frag=vec4(mirrorBoat>.5?paint:fromPaint(paint),cover);
     return;
   }
   vec3 l=sun(),h=normalize(l+v),r=reflect(-v,n);
@@ -135,5 +138,5 @@ void main(){
   color+=directLight()*lit*(diffuse*(direct+thin)+gloss);
   color+=sail*vec3(.084,.072,.052)*directLight()*pow(max(dot(-v,l),0.),6.);
   vec3 result=pow(max(color,vec3(0.)),vec3(1./2.2));
-  frag=vec4(mirrorBoat>.5?result:fromPaint(result),mirrorBoat);
+  frag=vec4(mirrorBoat>.5?result:fromPaint(result),cover);
 }

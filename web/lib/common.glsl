@@ -1,4 +1,4 @@
-uniform float waveEpoch,capillaryStrength,microTile;
+uniform float capillaryStrength,microTile;
 uniform sampler2D dispMicro,slopeMicro;
 uniform vec2 size, boat;
 uniform vec3 tiles;
@@ -83,6 +83,11 @@ vec4 windField(sampler2D field,vec2 world,float mip,Untiled u){
     sum+=u.weight[i]*part;
   }
   return sum;
+}
+// How far a wave has turned in all past epochs (spectrum.js). In 24 bits of a turn the count
+// is exact however long the clock has run.
+float turnedBy(float perEpoch,int epoch){
+  return 2.*PI*float((uint(perEpoch)*uint(epoch))&0xffffffu)/16777216.;
 }
 float sat(float v){return clamp(v,0.,1.);}
 float sq(float v){return v*v;}
@@ -215,10 +220,19 @@ vec3 fromPaint(vec3 c){return paintStop==1.?c:encode(decode(c)/paintStop);}
 // The simulated sky (sky-sim.js): its dome in physical light, taken to the
 // camera's own by three rows of a matrix that hold exposure and white balance.
 uniform sampler2D simDome,simLight;
+const int LEVELS=9; // samples of the sky at eye level, after the three lights in simLight
 uniform vec3 simR,simG,simB;
 uniform float simTurn;
+// The camera's saturation can ask for less than nothing of a channel. Cut off there, a sunset
+// turns into flat patches of pure red or yellow. Ease the strongest colours toward grey instead.
+vec3 inGamut(vec3 c){
+  float grey=max(dot(c,LUMA),0.),low=min(c.r,min(c.g,c.b)),most=1.-low/max(grey,1.e-12);
+  const float KNEE=.9;
+  if(most<=KNEE)return c;
+  return grey+(c-grey)*(1.-(1.-KNEE)*exp((KNEE-most)/(1.-KNEE)))/most;
+}
 vec3 simCamera(vec3 x){
-  return max(vec3(dot(simR,x),dot(simG,x),dot(simB,x)),vec3(0.));
+  return max(inGamut(vec3(dot(simR,x),dot(simG,x),dot(simB,x))),vec3(0.));
 }
 vec3 skyLight(float a,float e,float blur){
   vec2 uv=vec2(.5+(a+simTurn)/(2.*PI),sqrt(clamp(e,.0002,.5*PI)/(.5*PI)));

@@ -27,6 +27,7 @@ vec3 nightSky(vec3 d){
   // The air also scatters some of it back in, which keeps the horizon from going black.
   return vec3(.93,1.,1.1)*boost*(air*(milky*s*s*8e-7+glow)+(2.25e-7+.8e-7*milky)*(1.-air));
 }
+float raised=0.; // pixels
 vec3 skyAt(vec3 d){
   float r=R0+max(eye,.0002),c=dot(d,sun);
   vec3 L=show.x>0.?clearSky(d):vec3(0.);
@@ -49,8 +50,9 @@ vec3 skyAt(vec3 d){
     float mu=max(dot(normalize(p),d),.03),lift=.12*sheetSize;
     float tau=sheetAmount(p.xz,s*pixel/max(mu,.15));
     float side=sheetAmount(p.xz+normalize(sun.xz+1e-5)*lift,s*pixel/max(mu,.15));
-    float ms=max(dot(normalize(p),sun),.0);
-    vec3 E=sunlight(sheetHeight,ms);
+    float ms=dot(normalize(p),sun);
+    vec3 E=sunlight(sheetHeight,ms); // none once the sun has set up there
+    ms=max(ms,0.);
     // Light seeps through by diffusion, and leaves the lower side more steeply than along it.
     float seep=diffused(mix(tau,side,.35))*(1.+2.*mu)/3.*1.25;
     vec3 src=(E*ms/PI+skyMean())*seep+seaMean()*(1.-diffused(tau))*.7;
@@ -59,7 +61,7 @@ vec3 skyAt(vec3 d){
     L=L*keep+(1.-keep)*(src*reach(d,s)+airlight(d,s));
   }
   if(show.w>0.||sheetDepth>0.){
-    vec4 low=textureLod(lowMapped,uv,0.);
+    vec4 low=textureLod(lowMapped,uv+vec2(0.,raised*pixel/(2.*aspect.y)),0.);
     L=max(L*low.a+low.rgb,vec3(0.));
   }
   return L;
@@ -84,7 +86,11 @@ vec3 overhead(bool level){
 // wave. A shadow on the eye must never turn off the whole glitter path.
 void main(){
   vec3 direct=sunlight(0.,sun.y);
-  if(gl_FragCoord.x<1.)frag=vec4(separate>.5?direct:sunlight(eye,sun.y)*beam(0.),1.);
+  if(gl_FragCoord.x>3.){
+    // The clear sky level with the eye, from the sun's bearing around to the far side.
+    float a=PI*sq((gl_FragCoord.x-3.5)/8.)+atan(sun.x,sun.z);
+    frag=vec4(clearSky(vec3(sin(a),.002,cos(a))),1.);
+  }else if(gl_FragCoord.x<1.)frag=vec4(separate>.5?direct:sunlight(eye,sun.y)*beam(0.),1.);
   else if(gl_FragCoord.x>2.){
     frag=vec4(overhead(false),1.);
   }else frag=vec4(direct*max(sun.y,0.)*(separate>.5?1.:beam(8.))+overhead(true),1.);
@@ -105,6 +111,12 @@ void main(){
     open=1.;
   }else if(dome>.5||line>-.5){
     vec3 up=d;up.y=max(d.y,-sin(dip())+1e-5);
+    // From among the clouds the picture of them holds less shade over the sea than over the
+    // sky. It is soft, so take the last few rows of the sky from just above them.
+    if(dome<.5&&lowCover>0.&&eye>=lowBase){
+      raised=max(0.,5.-max(0.,d.y)/pixel);
+      up.y=max(up.y,5.*pixel);
+    }
     L=skyAt(normalize(up));
     // The sun itself. The dome leaves it out: a mirror of the sky adds the sun on its own.
     if(dome<.5)L+=disc*E*open/DISC*smoothstep(.00465+pixel,.00465-pixel,away);

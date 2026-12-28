@@ -5,21 +5,21 @@ uniform highp sampler3D billows;
 uniform float clock;
 // --- ice, near 9 km ---
 uniform float iceHeight,iceDepth,iceVeil,iceCover,icePatch,iceHeading,iceContrast,iceForward,iceHalo,iceTile,iceFine;
-uniform vec2 iceShift,iceWind;
+uniform vec2 iceShift,iceDrift; // Drift: how far the wind has carried a layer by now, km
 uniform vec4 trailLine[4];   // contrails: two ends on the map, km
 uniform vec3 trailShape[4];  // width in km, optical depth, raggedness
 // --- the middle sheet ---
 uniform float sheetHeight,sheetDepth,sheetVary,sheetSize,sheetBreak;
-uniform vec2 sheetShift,sheetWind;
+uniform vec2 sheetShift,sheetDrift;
 // --- low clouds ---
 uniform float lowBase,lowThick,lowCover,lowPatch,lowPatchSize,lowCell,lowSoft,lowDense,lowTower,lowFray,lowBillow;
-uniform vec2 lowShift,lowWind;
+uniform vec2 lowShift,lowWind,lowDrift;
 uniform float lowReach; // how far the deck stretches, km
 uniform float edgeAt,edgeBearing,edgeWave; // where the deck ends, km from the eye
 // How much diffuse light a cloud of this optical depth lets through (two-stream).
 float diffused(float tau){return 1./(1.+.115*tau);}
 float iceAmount(vec2 at,float blur){
-  vec2 q=turn(-iceHeading)*(at-iceShift-iceWind*clock);
+  vec2 q=turn(-iceHeading)*(at-iceShift-iceDrift);
   float lod=max(0.,log2(max(blur,1e-4)*2048./iceTile));
   vec4 a=textureLod(iceMap,q/iceTile,lod);
   // Turbulence curls the threads (the curl noise of Schneider and Vos).
@@ -40,7 +40,7 @@ float iceAmount(vec2 at,float blur){
   float tau=iceDepth*strand*some+iceVeil*(.3+a.b*(.5+broad))*(.4+mix(1.1,.9*small+.9*fine,iceFine));
   for(int i=0;i<4;i++){
     if(trailShape[i].y<=0.)continue;
-    vec4 l=trailLine[i]+vec4(iceWind,iceWind)*clock;
+    vec4 l=trailLine[i]+vec4(iceDrift,iceDrift);
     vec2 d=l.zw-l.xy,p=at-l.xy;
     float len=length(d);d/=len;
     float along=dot(p,d),off=p.x*d.y-p.y*d.x;
@@ -63,13 +63,20 @@ float icePhase(float c){
 }
 float sheetAmount(vec2 at,float blur){
   if(sheetDepth<=0.)return 0.;
-  vec2 q=at-sheetShift-sheetWind*clock;
+  vec2 q=at-sheetShift-sheetDrift;
   float lod=max(0.,log2(max(blur,1e-4)*1024./(sheetSize*6.)));
   float a=textureLod(weather,q/(sheetSize*6.),lod).r,b=textureLod(weather,turn(.7)*q/(sheetSize*2.3)+.4,lod+1.4).a;
   float c=textureLod(weather,turn(1.9)*q/(sheetSize*3.7),lod+.7).b;
   float n=.5*a+.25*b+.25*c;
   float tau=sheetDepth*exp(sheetVary*(n-.5)*4.);
-  return tau*smoothstep(sheetBreak-.12,sheetBreak+.12,n+.12);
+  if(sheetBreak<=0.)return tau;
+  // Where it breaks up it thins out into rags first. A small part of the full depth already
+  // hides the sky, so let the light that comes through change evenly instead of the depth.
+  float rag=textureLod(weather,turn(.4)*q/(sheetSize*.83)+.17,lod+2.86).a;
+  n+=.16*(rag-.5)*sat(sheetBreak*3.);
+  float cover=smoothstep(sheetBreak-.15,sheetBreak+.15,n+.12);
+  float body=smoothstep(sheetBreak-.1,sheetBreak-.1+.5*sat(sheetBreak*3.),n+.12);
+  return -log(1.-cover*(1.-exp(-min(tau,3.))))+max(0.,tau-3.)*body*body;
 }
 // Sunlight and skylight under the sheet, as shares of what reaches it.
 float sheetDirect(){return sheetDepth>0.?mix(1.,exp(-sheetDepth/max(sun.y,.05)),1.-sat(sheetBreak*1.6)):1.;}
@@ -94,7 +101,7 @@ vec2 cloudFrame(vec2 at){
 // from each copy, which keeps the distances safe.
 struct Patches{vec2 at[3];vec3 worn,angle;}; // angle: how far each patch is turned
 Patches patchesAt(vec2 at){
-  vec2 q=(at-lowShift-lowWind*clock)/(CELLS*lowCell);
+  vec2 q=(at-lowShift-lowDrift)/(CELLS*lowCell);
   Patches P;
   vec2 k=mat2(1.,0.,-.57735027,1.15470054)*((q-lowHome)/1.15);
   vec2 cell=floor(k),f=k-cell;
@@ -146,7 +153,7 @@ uniform float lowLife,lowWisp;
 // Broad dry air wears clouds away. This is not part of the tile, so it hides the repeats
 // and can end the deck anywhere. It only ever removes, which keeps the distances safe.
 float dryness(vec2 at){
-  vec2 q=at-lowShift-lowWind*clock,r=q;
+  vec2 q=at-lowShift-lowDrift,r=q;
   if(lowStreets>0.){
     // Let broad airflow bend smaller convection cells in the wind frame.
     vec2 flow=textureLod(dryMap,turn(.41)*q/393.+.48,0.).rg-.5;
@@ -202,9 +209,9 @@ float sampleDensity(Patches patches,vec2 at,float h,float foot,float dry){
   if(m.x<=0.)return 0.;
   inside=m.x;
   // Detail drifts with the cloud and boils slowly up through it.
-  vec3 q=vec3(at-lowShift-lowWind*clock,h*lowThick-.0009*clock)/(lowBillow*.5);
+  vec3 q=vec3(at-lowShift-lowDrift,h*lowThick-.0009*clock)/(lowBillow*.5);
   // The warp must travel with the model too. 'at' alone is eye-relative.
-  q.xy+=.9*(textureLod(weather,(at-lowShift-lowWind*clock)/(lowBillow*9.),2.).rb-.5);
+  q.xy+=.9*(textureLod(weather,(at-lowShift-lowDrift)/(lowBillow*9.),2.).rb-.5);
   float lod=log2(foot*128./(lowBillow*.5));
   vec4 a=textureLod(billows,q,max(0.,lod));
   vec4 b=textureLod(billows,q*3.17+a.a*.06,max(0.,lod+1.66));
@@ -262,14 +269,24 @@ vec2 shadowAt(vec2 at,float blur){
   float lod=log2(max(1.,blur*768./(2.*SHADE)));
   return textureLod(shadowMap,edge<.5?u:vec2(.5),edge<.5?lod:8.).rg;
 }
-// Share of light that still reaches the air at a point: direct beam plus what the cloud spreads.
-float lit(vec3 p,float h,float blur){
-  float v=1.;
-  if(sheetDepth>0.&&h<sheetHeight)v=min(1.,sheetDirect()+1.5*diffused(sheetDepth)*max(sun.y,.05));
-  if(lowCover>0.&&h<lowBase+.5*lowThick){
+// Share of light that still reaches the air under the sheet. In the open the air scatters the
+// beam and the light of the whole sky; under the sheet it has the sheet's own glow.
+float underSheet(){
+  if(sheetDepth<=0.)return 1.;
+  float open=dot(sunlight(0.,sun.y)/(4.*PI)+.5*skyMean()+.5*seaMean(),vec3(.2126,.7152,.0722));
+  float glow=.5*dot(sheetGlow(),vec3(.2126,.7152,.0722));
+  return min(1.,sheetDirect()+max(1.5*diffused(sheetDepth)*max(sun.y,.05),glow/max(open,1.e-9)));
+}
+// The same at any point: direct beam plus what the cloud spreads.
+float lit(vec3 p,float h,float blur,float under){
+  float v=h<sheetHeight?under:1.;
+  // Clouds over the sheet cast no shadows under it.
+  if(lowCover>0.&&h<lowBase+.5*lowThick&&!(sheetDepth>0.&&h<sheetHeight&&lowBase>sheetHeight)){
     float t=max(0.,lowBase-h)/max(sun.y,.03);
     vec2 s=shadowAt(p.xz+sun.xz*t,blur);
-    v*=s.y+(1.-s.y)*min(1.,.12+1.5*diffused(s.x)*max(sun.y,.05));
+    // With a low sun the light under a sheet comes from all of it, and reaches in from the sides.
+    float around=sheetDepth>0.?(1.-.6*sat(lowCover))*(1.-smoothstep(.15,.6,sun.y)):0.;
+    v*=s.y+(1.-s.y)*min(1.,max(.12,around)+1.5*diffused(s.x)*max(sun.y,.05));
   }
   return v;
 }

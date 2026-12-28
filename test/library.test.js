@@ -11,6 +11,7 @@ import { rate, sampleCourse } from '../web/lib/bow.js'
 import { doryWake, skiffWake, pressureSources, fineWakeGrid } from '../web/lib/wake.js'
 import { resources } from '../web/lib/resources.js'
 import { chapters } from '../web/guide-text.js'
+import { EPOCH, TURN, epochOf, turnPerEpoch } from '../web/lib/spectrum.js'
 
 test('all scenes have independent state and the same editable fields', () => {
   assert.deepEqual(sceneNames, ['daytime', 'sunset', 'cloudy', 'boats'])
@@ -89,6 +90,24 @@ test('spectra are finite and repeatable at each wave scale', () => {
   }
   assert.equal(angularFrequency(0), 0)
   assert.ok(angularFrequency(2) > angularFrequency(1))
+})
+
+test('waves keep their phase on a clock that runs for decades', () => {
+  for (const omega of [0.37, 2.2, 31.4, 160].map(Math.fround)) {
+    const turn = turnPerEpoch(omega)
+    // From one moment to the next across an epoch, the phase moves on by omega times the step.
+    for (const t of [EPOCH, 86400 * 365, 1.8e9]) {
+      const phase = (seconds) => {
+        const { epoch, within } = epochOf(seconds)
+        assert.ok(within >= 0 && within < EPOCH)
+        return omega * within + (2 * Math.PI * Number((BigInt(turn) * BigInt(epoch)) % BigInt(TURN))) / TURN
+      }
+      const at = Math.ceil(t / EPOCH) * EPOCH
+      const step = phase(at + 0.25) - phase(at - 0.25) - omega / 2
+      assert.ok(Math.abs(Math.sin(step / 2)) < 1e-5, `${omega} rad/s at ${t} s`)
+    }
+  }
+  assert.equal(epochOf(-1).within, EPOCH - 1)
 })
 
 test('Boats uses the Sailing water and sky calibration', () => {

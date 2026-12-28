@@ -76,6 +76,12 @@ Copy [web/lib](web/lib) into your static assets as a directory. Keep the shaders
 | `ocean.readSurface(buffer)` | Available with `{ geometry: true }`. Reads the last frame into a `Uint16Array(width * height * 4)` of half-float bits, bottom row first. Channels are height, x slope, z slope and water coverage. |
 | `ocean.dispose()` | Terminate workers and release GPU resources. |
 
+`seconds` can be any clock, including the time since 1970. Waves keep their exact phase however large it is. The sky starts over every 48 days, except with `separateClouds`.
+
+The camera can be anywhere. The sea repeats every 1,049 km along each axis, so positions stay as fine as they are near the origin. Boats are only drawn within 524 km of it. A scene with `waterEnvironment` or `separateClouds` keeps its own coordinates, so stay within a few hundred kilometres of the origin there. The eye stays at least 30 cm above the water.
+
+A sky's exposure depends on the scene, the sky and the height of the sun, and not on what was drawn before. Adding haze or clouds changes how bright the picture is, as it would through a camera with fixed settings.
+
 ### Compositing with terrain
 
 Pass `{ width, height, target: { fb } }` to `render` to draw into your own complete WebGL framebuffer at those dimensions. The canvas size stays unchanged. Use the same context for both renderers. Restore the framebuffer, viewport, texture bindings and depth state your next pass needs. The caller owns the output framebuffer and any supplied maps.
