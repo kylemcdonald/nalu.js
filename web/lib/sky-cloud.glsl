@@ -218,6 +218,9 @@ float sampleDensity(Patches patches,vec2 at,float h,float foot,float dry){
   float x=erode(m.x,min(n,.96));
   return (1.-exp(-mix(16.,3.,sat(lowSoft))*x))*thicker(h);
 }
+float lowDensity(vec2 at,float h,float foot,float dry){
+  return sampleDensity(patchesAt(at),at,h,foot,dry);
+}
 // How a cloud throws sunlight on, for light that has met one droplet.
 float dropPhase(float c){return .55*hg(.86,c)+.30*hg(.5,c)+.15*hg(-.25,c);}
 // What the light inside a cloud depends on. Call this right after sampleDensity at the same

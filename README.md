@@ -86,18 +86,38 @@ Set `scene.separateClouds = true` to use fixed exposure and composite clouds aft
 | --- | --- |
 | `air`, `response` | Clear sky radiance and the three rows of the camera colour matrix. |
 | `clouds` | Premultiplied linear radiance in RGB, remaining **transmission** in A. Composite as `clouds.rgb + clouds.a * background` before the lens response. |
-| `shadow`, `shadowOrigin` | Sunward optical depth at the cloud base in R and the share of sunlight that gets through in G, over 160 km, centred at the returned [x, z] in km. Use G when reading a coarse mip level. |
+| `shadow`, `shadowOrigin` | Sunward optical depth at the cloud base in R and the share of sunlight that gets through in G, over 160 km, centred at the returned [x, z] in km. Use G when reading a coarse mip level. Used for light shafts in the air. |
+| `transmission`, `surfaceSpan` | Direct sunlight reaching sea level through cumulus. Red runs from 0 in shade to 1 in full sun. Covers a 40 km square centred at `shadowOrigin`. The span is zero when this pass is inactive. |
 | `ice` | Wind-aligned ice texture for a separate high layer. |
 | `deck` | Optional 2048² overhead view. RGBA stores the opacity in each quarter of the low cloud layer from bottom to top. |
 | `projection` | Overhead opacity in R and opacity times relative visible height in G. Both mip chains are filtered after integrating each column. |
 
 The separate cloud pass anchors nearby samples to the moving cloud field. It skips empty cells in whole steps so a small camera move preserves the sampling pattern along a ray. When looking up through the low layer, put any higher clouds in the background before applying the low cloud transmission. Reverse the order when looking down from above both layers.
 
+In separate mode, each wave takes its direct solar reflection from the sunlight reaching that point on the sea. The camera can be in shade while the reflection is bright. For other surfaces near sea level, sample `transmission` at `(pointXZ - shadowOrigin) / surfaceSpan + 0.5` using kilometres in the sky frame. The water fades this local test out between 10 and 14.8 km from the camera. Keep the direct reflection separate from any additional diffuse shading.
+
+The GPU traces from sea level toward the sun through the same low clouds used by the view. It averages transmission over the projected sun disc before building the mip chain. A custom field fixed to a cloud epoch uses a 2048² map that translates with the wind. The map is rebuilt on a field or lighting change and when the view moves into a new 10 km cell. Evolving fields use 1024² and refresh with the low cloud shadows.
+
 The sky pass defaults to a maximum of 1080 lines. For an offline render at the full target resolution, set `scene.skyLines` to the output height and `scene.cloudScale` to 1. This increases GPU time and memory use.
 
 Enable the two overhead textures with a positive `scene.sim.deckSpan` in km and low clouds enabled. They cover a square centred on the sky origin at `frame.deckTime`, in seconds on the sky clock. Move them with the low wind for `scene.simStart + seconds - frame.deckTime`. Setting `scene.sim.cloudEpoch = scene.simStart` freezes the large shapes for repeatable seeks. Wind and fine detail continue moving. Set `scene.seek = true` for a camera cut, then clear it. For a curved world, supply `scene.camera.zenith` in the sky frame and `scene.camera.lift` in metres above the tangent plane in addition to height above sea level.
 
 An optional `scene.cloudMoisture = { texture, span, revision }` controls local coverage, shadows and the overhead view. Supply a normalized 2D texture on this context, with the origin at its centre, U increasing along +X and V along +Z. The square spans `span` km. Red 128/255 is neutral. Darker areas erode clouds and brighter areas retain more of each cell. Increment `revision` after an in-place change. With a cloud epoch, the guide moves with the wind from that time. Set `scene.sim.lowStreets = 1` to vary patch orientations and bend bands of dry air.
+
+### Reflecting scene geometry
+
+For an open sea, pass `{ waterEnvironment: glsl }` to `createOcean` and supply any uniforms in `render(t, scene, { environment: uniforms })`. The optional GLSL ES 3.00 source defines two functions. These defaults leave the sea unchanged.
+
+```glsl
+float environmentSun(vec3 point) { return 1.; }
+vec3 environmentLight(vec3 point, vec3 reflected, vec2 spread, vec3 sky) { return sky; }
+```
+
+`point` is the visible wave position in metres, in the same axes as `scene.camera.pos` with Y up. Return direct sun visibility from 0 to 1. This multiplies the light arriving through clouds before glint and bloom. Shaded water retains ambient light.
+
+`environmentLight` returns linear incident radiance along the reflected direction for each wave facet. Replace the covered part of `sky` with scene radiance. Use `decode(rgb)` for colours in the scene's camera response. The renderer applies Fresnel weighting and integrates over unresolved slopes. `spread` holds their standard deviations along and across the view. Use explicit texture LOD in this function, which can run several times per pixel.
+
+Supply textures on the same WebGL context. The hook uses the texture units normally reserved for hulls and wakes, so it cannot be combined with either boat. Two extra 2D samplers fit within the WebGL 2 minimum. Depth comparisons use a `highp sampler2DShadow` and a depth texture configured for comparison.
 
 ### Supplying a cumulus field
 
@@ -120,7 +140,7 @@ vec3 cumulusLight(vec3 d, float rho, vec3 E, vec3 above, vec3 below) {
 - Declare custom uniforms in the GLSL and supply their values by name in `uniforms`. For 2D and 3D samplers use `{ t: texture }`. The caller retains ownership of those textures. Choose unique names to avoid collisions with built-in uniforms.
 - With separate layers, `scene.cloudSteps` controls the density of ray samples (default 108). Set `scene.sim.cloudEpoch` for a field whose geometry is fixed in the wind frame. nalu can then translate its shadow map between frames. Increment the moisture revision if the field changes.
 
-To exercise the optional WebGL test, start the demo and run `npm test` with `NALU_BROWSER_URL` set to the demo root. It uses Playwright with Chromium. Set `PLAYWRIGHT_PATH` to an installed module entry point if needed.
+To exercise the optional WebGL tests, start the demo and run `npm test` with `NALU_BROWSER_URL` set to the demo root. They use Playwright with Chromium. Set `PLAYWRIGHT_PATH` to an installed module entry point if needed.
 
 ### How a frame is drawn
 
@@ -174,10 +194,12 @@ Earlier `sailing` and `speedboat` scene names still select their respective hull
 
 `wakeTurbulence` defaults to 1. Set it to 0 for smooth crests or raise it to 2 for rougher water. Setting `foam` to 0 hides the foam and spray while retaining the physical wake in the height and normal views.
 
-## Development and credits
+## Development, license and credits
 
 `npm test` runs the library tests. `npm pack --dry-run` lists the runtime distribution. The demo, guide and tests stay outside the package.
 
 The four calibrations are exported by [nalu.js-analyzer](https://github.com/kylemcdonald/nalu.js-analyzer). The renderer runs independently of the recordings, Python and model weights.
+
+The code is available under the [MIT License](LICENSE).
 
 The Milky Way texture is derived from [NOIRLab/NSF/AURA/E. Slawik/M. Zamani](https://noirlab.edu/public/images/noirlab2430b/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Stars come from the Yale Bright Star Catalogue.

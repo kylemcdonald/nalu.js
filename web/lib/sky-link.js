@@ -73,6 +73,8 @@ export async function linkSky(gl, gpu, cumulus) {
         simDeck: sky.deck?.t, simProjection: sky.projection?.t, deckTime: sky.deckTime,
         simIce: sky.iceMap.t,
         simShadow: sky.shadowMap.t, shadowOrigin: sky.shadowOrigin,
+        transmission: sky.transmission?.t,
+        surfaceSpan: sky.transmission ? sky.surfaceSpan : 0,
         simR, simG, simB, simTurn: turn, rods: 0, simBody: [1, 1, 1], aboveClouds: false,
       }
     }
@@ -99,6 +101,7 @@ export async function linkSky(gl, gpu, cumulus) {
     gl.bindVertexArray(null)
     return {
       simScene: scene.t, simDome: sky.dome.t, simLight: sky.light.t, simLow: (sky.low ?? sky.light).t,
+      surfaceSpan: 0, shadowOrigin: [0, 0],
       simR, simG, simB, simTurn: turn,
       rods: eye.rods,
       simBody: usual.map((v) => 1 / Math.max(v, 1e-9)),

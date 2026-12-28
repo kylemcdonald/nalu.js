@@ -44,7 +44,7 @@ bool locate(){
   facet=cross(ab,ac);
   return wet;
 }
-uniform float peak,wavelength,skim;
+uniform float peak,wavelength,skim,clearance;
 uniform float glint, softness, baseRoughness2;
 uniform float strainGain,waveStrain;
 uniform float debugView,debugRange;
@@ -57,8 +57,19 @@ layout(location=1) out vec4 relief;
 #endif
 uniform vec3 simBody; // the water body was measured under this much light
 uniform vec3 lowTint;
-uniform sampler2D simLow;
+uniform sampler2D waterLayer;
+uniform vec2 shadowOrigin;
+uniform float surfaceSpan;
 uniform bool aboveClouds;
+// Aerial mode composites the visible clouds later. Here the layer is
+// sunlight arriving at the sea, registered to the moving weather frame.
+float waveSun(){
+  if(surfaceSpan<=0.)return 1.;
+  vec2 at=turn(simTurn)*(view.xz+boat)*.001;
+  vec2 st=(at-shadowOrigin)/surfaceSpan+.5;
+  float visible=texture(waterLayer,st).r;
+  return mix(visible,1.,smoothstep(.25,.37,length(view.xz)*.001/surfaceSpan));
+}
 vec3 bodyLight(){return bodyColor*clamp(simCamera(seaLight())*simBody,0.,8.);}
 float bodyShade=1.; // light that enters this face of a wave, against a level sea
 vec3 optical(vec3 v,vec3 n,vec2 variance,vec3 body,out float mirrored){ // variance along the line of sight, and across
@@ -108,6 +119,11 @@ vec3 optical(vec3 v,vec3 n,vec2 variance,vec3 body,out float mirrored){ // varia
     // The long lens resolves a narrow golden strip at 3 degrees.
     if(e<.12)tint=e<.054?mix(vec3(1.),lowTint,e/.054):mix(lowTint,vec3(lowGain),(e-.054)/.066);
     vec3 incident=tint*skyLight(az(r),e,blur);
+#ifdef WATER_ENVIRONMENT
+    // Occlude only the part of the sky seen in this particular facet.
+    // The same Fresnel weight and unresolved slope distribution apply.
+    incident=environmentLight(view+vec3(boat.x,height,boat.y),r,spread,incident);
+#endif
     sky0+=weight*F*incident;
     sum+=weight*(F*incident+(1.-F)*body);
     total+=weight;
@@ -223,11 +239,13 @@ vec2 unseen(sampler2D field,vec2 at,float tile,float mip,mat2 basis,Untiled u){
   }
   return sum;
 }
+// In a trough the eye can be level with the mean sea or under it. What counts then is the water below it.
+float eyeOver(){return max(height,min(clearance,1.));}
 vec2 fronts(vec2 ahead,float depth,float integration,float distanceScale,float density){
   // Use inverse range at the horizon so the number of strips per
   // pixel stays bounded. A quadratic kernel prevents seams as a strip
   // enters or leaves the footprint, even with a rising camera.
-  float row=log2(1.+distanceScale*depth/height)*density;
+  float row=log2(1.+distanceScale*depth/eyeOver())*density;
   float u=fract(row);
   vec3 weights=normalize(vec3(.5*sq(1.-u),.5+u-u*u,.5*u*u));
   vec2 face=vec2(0.);
@@ -315,7 +333,7 @@ void shade(){
   // camera bobs. What is averaged away stays as the spread of slopes.
   float leap=0.;
   if(loosen>0.){
-    float ratio=length(view.xz)/height;
+    float ratio=length(view.xz)/eyeOver();
     leap=scale*ratio*inversesqrt(1.+sq(ratio*tilt));
     footprint=max(footprint,.144*leap*smoothstep(.25,1.3,leap/max(peak,.5)));
   }
@@ -326,7 +344,7 @@ void shade(){
   // From just above a crest the projection changes quickly over the
   // last few rows. Start integrating before a pixel spans a whole wave.
   float periods=leap/max(peak,.5);
-  float grazing=(1.-smoothstep(.025,.046,depth*focal/540.))*(1.-smoothstep(720.,1650.,height*focal));
+  float grazing=(1.-smoothstep(.025,.046,depth*focal/540.))*(1.-smoothstep(720.,1650.,eyeOver()*focal));
   float windWidth=leap*mix(.98*smoothstep(.82,3.1,periods),1.24*smoothstep(.14,1.1,periods),grazing);
   float longWidth=.75*leap*smoothstep(.04,.44,leap/wavelength);
   float windLod=log2(max(footprint,windWidth)*float(N))+softness;
@@ -357,7 +375,7 @@ void shade(){
     // At greater altitude or magnification a strip can project onto
     // many rows. Blend fixed range grids so lifting the camera never
     // drags a wave across the water.
-    float finer=smoothstep(1270.,4150.,height*focal);
+    float finer=smoothstep(1270.,4150.,eyeOver()*focal);
     vec2 face=vec2(0.);
     if(finer<1.)face+=sqrt(1.-finer)*fronts(ahead,depth,integration,78.,29.);
     if(finer>0.)face+=sqrt(finer)*fronts(ahead,depth,integration,216.,46.);
@@ -414,13 +432,16 @@ void shade(){
     fineBand*=vec4(vec2(amp),vec2(amp*amp));
   }
   vec2 slope=turn(-.274)*(A.xy+rot*B.xy+longRot*C.xy+fineBand.xy)+crossSlope;
+#ifndef WATER_ENVIRONMENT
   if(boatEnabled)slope+=wakeSurface(view.xz+boat,footprint).yz;
+#endif
   vec3 n=normalize(vec3(slope.x,1,slope.y));
   float nv=max(0.,-dot(v,n));
   vec3 r=reflect(v,n);
   float fresnel=.02+.98*pow(1.-sat(nv),5.);
   float a=az(v);
-  float edge=smoothstep(-.65,.65,y);
+  // The far sea ends softly at the horizon. A crest near the eye can stand above it.
+  float edge=max(smoothstep(-.65,.65,y),1.-smoothstep(160.,600.,range));
 #ifdef GEOMETRY
   relief=vec4(view.y+height,slope,edge);
 #endif
@@ -437,12 +458,14 @@ void shade(){
   // Sub-grid bubbles belong to the material. Keep them out of the
   // geometric slope readback and light the wake with their own normal.
   Froth froth=clearWater;
+#ifndef WATER_ENVIRONMENT
   if(boatEnabled){
     froth=aeration(view.xz+boat,turn(swellAngle)*swellPos,footprint);
     slope+=froth.slope;
     n=normalize(vec3(slope.x,1.,slope.y));
     r=reflect(v,n);
   }
+#endif
   float roughAir=wakeTurbulence*(.65*froth.air+.35*froth.cover);
   // For resolved waves, integrate the local linearized normal over
   // the footprint. For smaller waves the filtered second moments retain
@@ -497,6 +520,13 @@ void shade(){
   // Backscatter from entrained air passes through the same refracting
   // interface as the body of the sea, under the reflected sky.
   vec3 body=bodyLight()*bodyShade;
+  float visible=waveSun();
+#ifdef WATER_ENVIRONMENT
+  // Apply the scene shadow before the lens spreads bright sun glints.
+  float sunAccess=environmentSun(view+vec3(boat.x,height,boat.y));
+  visible*=sunAccess;
+  body*=mix(.38,1.,sunAccess);
+#endif
   if(froth.air>0.)body=mix(body,bubbleLight()*vec3(.063,.183,.176),froth.air);
   float mirrored;
   vec3 lit=optical(v,n,spread,body,mirrored);
@@ -504,9 +534,11 @@ void shade(){
   if(sunNow().g>0.){
     // Occlusion narrows the distribution of facets that can reflect
     // the sun once the wind sea is smaller than a pixel.
-    lit+=sunlit(v,n,variance*(1.-.53*(1.-drawn)));
+    lit+=visible*sunlit(v,n,variance*(1.-.53*(1.-drawn)));
   }
+#ifndef WATER_ENVIRONMENT
   if(boatEnabled)lit=churn(lit,view+vec3(boat.x,height,boat.y),froth,n,r);
+#endif
   if(sunNow().g>0.)sunSpot=max(0.,dot(lit,LUMA)-1.);
   float thick=1.-exp(-range*.0016*fogReach);
   // The horizon shows what air scatters for each angle from the sun. A ray
@@ -520,7 +552,7 @@ void shade(){
     if(right<1.)air+=(1.-right)*skyLight(sunX-turned,.012,4.);
   }else air=skyLight(az(v),.012,4.);
   lit=mix(lit,air,thick);
-  if(aboveClouds){vec4 low=textureLod(simLow,gl_FragCoord.xy/size,0.);lit=lit*low.a+simCamera(low.rgb);}
+  if(aboveClouds){vec4 low=textureLod(waterLayer,gl_FragCoord.xy/size,0.);lit=lit*low.a+simCamera(low.rgb);}
   vec3 col=255.*encode(lit);
   if(edge<1.)col=mix(255.*sky(a,0.,0.),col,edge);
   frag=vec4(max(col/255.,vec3(0)),min(SPOT,sunSpot));

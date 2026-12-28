@@ -3,6 +3,7 @@ in vec2 uv;
 layout(location=0) out vec4 frag;
 uniform sampler2D lowMapped;
 uniform float pixel,glare,glareWidth,disc;
+uniform float separate;
 uniform vec4 show; // 1 to include: clear sky and air, ice, sheet, low clouds
 const float DISC=6.79e-5; // solid angle of the sun, sr
 // How the beam from the sun fares on its way through the clouds to the eye.
@@ -79,15 +80,16 @@ vec3 overhead(bool level){
   total/=all;
   return level?PI*total:exp(total);
 }
-// The sun as it reaches the eye, then all light falling on the sea under the average cloud, then the sky's brightness.
+// With separate layers the water shader tests sun visibility at each
+// wave. A shadow on the eye must never turn off the whole glitter path.
 void main(){
-  if(gl_FragCoord.x<1.)frag=vec4(sunlight(eye,sun.y)*beam(0.),1.);
+  vec3 direct=sunlight(0.,sun.y);
+  if(gl_FragCoord.x<1.)frag=vec4(separate>.5?direct:sunlight(eye,sun.y)*beam(0.),1.);
   else if(gl_FragCoord.x>2.){
     frag=vec4(overhead(false),1.);
-  }else frag=vec4(sunlight(0.,sun.y)*max(sun.y,0.)*beam(8.)+overhead(true),1.);
+  }else frag=vec4(direct*max(sun.y,0.)*(separate>.5?1.:beam(8.))+overhead(true),1.);
 }
 #else
-uniform float separate;
 void main(){
   vec3 d=viewRay(uv);
   float away=length(d-sun);

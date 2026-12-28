@@ -53,6 +53,66 @@ void main(){
   frag=vec4(s,exp(-s),0.,1.);
 }
 #endif
+#ifdef TRANSMISSION
+// The sea needs considerably finer shadows than the air. Start at the
+// actual water point and follow the sun through the curved cloud shell.
+// Store transmission before filtering. One opaque wisp should only
+// obscure its own share of the solar disc, even in the coarse mips.
+out float frag;
+uniform vec2 surfaceCentre;
+uniform float surfaceSpan;
+void main(){
+  vec2 at=(uv-.5)*surfaceSpan;
+  vec2 up=(at+surfaceCentre)/R0;
+  float mu=max(.03,dot(sun.xz,up)+sun.y*sqrt(max(0.,1.-dot(up,up))));
+  float start=leave(R0,mu,R0+lowBase);
+  float end=leave(R0,mu,R0+lowBase+lowThick);
+#ifdef CUSTOM_CUMULUS
+  const int count=256;
+#else
+  const int count=80;
+#endif
+  float stepKm=max(.022,(end-start)/float(count));
+  // Anchor the substep to the wind frame even when the map recentres.
+  float phase=fract(52.9829189*fract(dot(at+surfaceCentre,vec2(3.436,.29886))));
+  float tau=0.;
+  for(int i=0;i<count;i++){
+    float t=start+(float(i)+phase)*stepKm;
+    if(t>=end||tau>6.)break;
+    vec2 here=at+sun.xz*t;
+    float h=(climb(0.,mu,t)-lowBase)/lowThick;
+#ifdef CUSTOM_CUMULUS
+    vec2 sampleAt=cumulusSample(here,h,.45*stepKm);
+    i+=int(.85*sampleAt.y/stepKm);
+    float rho=sampleAt.x;
+#else
+    float rho=lowDensity(here,h,.45*stepKm,dryness(here));
+#endif
+    tau+=rho*lowDense*stepKm;
+  }
+  frag=exp(-tau);
+}
+#endif
+#ifdef PENUMBRA
+// Project the angular radius of the sun onto level water. At a low
+// elevation the disc stretches in the direction of the light.
+out float frag;
+uniform float surfaceSpan;
+uniform sampler2D directMap;
+void main(){
+  float mu=max(.03,sun.y);
+  float radius=.00465*(lowBase+.35*lowThick)/(surfaceSpan*mu);
+  vec2 along=normalize(sun.xz+vec2(1.e-6,0.));
+  mat2 axes=mat2(vec2(along.y,-along.x),along/mu);
+  float light=0.;
+  for(int i=0;i<24;i++){
+    float angle=float(i)*2.39996323;
+    vec2 p=sqrt((float(i)+.5)/24.)*vec2(cos(angle),sin(angle));
+    light+=textureLod(directMap,uv+radius*(axes*p),0.).r;
+  }
+  frag=light/24.;
+}
+#endif
 #ifdef MARCH
 // Light of the low clouds and the shade they cast in the air, for one view ray.
 layout(location=0) out vec4 frag; // radiance to add, and what is left of the light behind
