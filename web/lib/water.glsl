@@ -44,7 +44,7 @@ bool locate(){
   facet=cross(ab,ac);
   return wet;
 }
-uniform float peak,wavelength,skim;
+uniform float peak,wavelength,skim,clearance;
 uniform float glint, softness, baseRoughness2;
 uniform float strainGain,waveStrain;
 uniform float debugView,debugRange;
@@ -239,11 +239,13 @@ vec2 unseen(sampler2D field,vec2 at,float tile,float mip,mat2 basis,Untiled u){
   }
   return sum;
 }
+// In a trough the eye can be level with the mean sea or under it. What counts then is the water below it.
+float eyeOver(){return max(height,min(clearance,1.));}
 vec2 fronts(vec2 ahead,float depth,float integration,float distanceScale,float density){
   // Use inverse range at the horizon so the number of strips per
   // pixel stays bounded. A quadratic kernel prevents seams as a strip
   // enters or leaves the footprint, even with a rising camera.
-  float row=log2(1.+distanceScale*depth/height)*density;
+  float row=log2(1.+distanceScale*depth/eyeOver())*density;
   float u=fract(row);
   vec3 weights=normalize(vec3(.5*sq(1.-u),.5+u-u*u,.5*u*u));
   vec2 face=vec2(0.);
@@ -331,7 +333,7 @@ void shade(){
   // camera bobs. What is averaged away stays as the spread of slopes.
   float leap=0.;
   if(loosen>0.){
-    float ratio=length(view.xz)/height;
+    float ratio=length(view.xz)/eyeOver();
     leap=scale*ratio*inversesqrt(1.+sq(ratio*tilt));
     footprint=max(footprint,.144*leap*smoothstep(.25,1.3,leap/max(peak,.5)));
   }
@@ -342,7 +344,7 @@ void shade(){
   // From just above a crest the projection changes quickly over the
   // last few rows. Start integrating before a pixel spans a whole wave.
   float periods=leap/max(peak,.5);
-  float grazing=(1.-smoothstep(.025,.046,depth*focal/540.))*(1.-smoothstep(720.,1650.,height*focal));
+  float grazing=(1.-smoothstep(.025,.046,depth*focal/540.))*(1.-smoothstep(720.,1650.,eyeOver()*focal));
   float windWidth=leap*mix(.98*smoothstep(.82,3.1,periods),1.24*smoothstep(.14,1.1,periods),grazing);
   float longWidth=.75*leap*smoothstep(.04,.44,leap/wavelength);
   float windLod=log2(max(footprint,windWidth)*float(N))+softness;
@@ -373,7 +375,7 @@ void shade(){
     // At greater altitude or magnification a strip can project onto
     // many rows. Blend fixed range grids so lifting the camera never
     // drags a wave across the water.
-    float finer=smoothstep(1270.,4150.,height*focal);
+    float finer=smoothstep(1270.,4150.,eyeOver()*focal);
     vec2 face=vec2(0.);
     if(finer<1.)face+=sqrt(1.-finer)*fronts(ahead,depth,integration,78.,29.);
     if(finer>0.)face+=sqrt(finer)*fronts(ahead,depth,integration,216.,46.);
@@ -438,7 +440,8 @@ void shade(){
   vec3 r=reflect(v,n);
   float fresnel=.02+.98*pow(1.-sat(nv),5.);
   float a=az(v);
-  float edge=smoothstep(-.65,.65,y);
+  // The far sea ends softly at the horizon. A crest near the eye can stand above it.
+  float edge=max(smoothstep(-.65,.65,y),1.-smoothstep(160.,600.,range));
 #ifdef GEOMETRY
   relief=vec4(view.y+height,slope,edge);
 #endif
