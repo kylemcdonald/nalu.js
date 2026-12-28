@@ -219,16 +219,17 @@ float sampleDensity(Patches patches,vec2 at,float h,float foot,float dry){
   return (1.-exp(-mix(16.,3.,sat(lowSoft))*x))*thicker(h);
 }
 #ifdef USE_SHADOW
-// Optical depth of the low clouds along sunbeams, stored where each beam leaves the cloud base.
+// The low clouds along sunbeams, stored where each beam leaves the cloud base: optical depth,
+// and the share of light that gets through. Blurring depth would let one thick cloud darken the
+// gaps around it, so anything that needs light over a wide area must average the light.
 uniform sampler2D shadowMap;
 uniform vec2 shadowDrift;
 const float SHADE=80.;
-float shadowDepth(vec2 at,float blur){
+vec2 shadowAt(vec2 at,float blur){
   vec2 u=(at-shadowDrift)/(2.*SHADE)+.5;
   float edge=max(abs(u.x-.5),abs(u.y-.5));
   float lod=log2(max(1.,blur*768./(2.*SHADE)));
-  float v=textureLod(shadowMap,u,lod).r;
-  return edge<.5?v:textureLod(shadowMap,vec2(.5),8.).r;
+  return textureLod(shadowMap,edge<.5?u:vec2(.5),edge<.5?lod:8.).rg;
 }
 // Share of light that still reaches the air at a point: direct beam plus what the cloud spreads.
 float lit(vec3 p,float h,float blur){
@@ -236,8 +237,8 @@ float lit(vec3 p,float h,float blur){
   if(sheetDepth>0.&&h<sheetHeight)v=min(1.,sheetDirect()+1.5*diffused(sheetDepth)*max(sun.y,.05));
   if(lowCover>0.&&h<lowBase+.5*lowThick){
     float t=max(0.,lowBase-h)/max(sun.y,.03);
-    float tau=shadowDepth(p.xz+sun.xz*t,blur),e=exp(-tau);
-    v*=e+(1.-e)*min(1.,.12+1.5*diffused(tau)*max(sun.y,.05));
+    vec2 s=shadowAt(p.xz+sun.xz*t,blur);
+    v*=s.y+(1.-s.y)*min(1.,.12+1.5*diffused(s.x)*max(sun.y,.05));
   }
   return v;
 }

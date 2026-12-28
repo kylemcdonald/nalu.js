@@ -10,7 +10,7 @@ float beam(float width){
   float mu=max(sun.y,.03),v=1.;
   if(show.y>0.&&eye<iceHeight){vec2 q=sun.xz/mu*(iceHeight-eye);v*=exp(-iceAmount(q,.15+width)/max(sun.y,.12));}
   if(show.z>0.&&sheetDepth>0.)v*=exp(-sheetAmount(sun.xz/mu*sheetHeight,.1+width)/mu);
-  if(show.w>0.&&lowCover>0.)v*=exp(-shadowDepth(sun.xz/mu*max(0.,lowBase-eye),.1+width));
+  if(show.w>0.&&lowCover>0.)v*=shadowAt(sun.xz/mu*max(0.,lowBase-eye),.1+width).y;
   return v;
 }
 // The moonless sky: starlight too faint to part into stars, and the glow of the high air,

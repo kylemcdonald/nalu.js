@@ -49,7 +49,8 @@ void main(){
     s+=lowBulk(at+sun.xz*t,t*mu/lowThick,1.5);
 #endif
   }
-  frag=vec4(min(s*L/20.*lowDense,40.),0.,0.,1.);
+  s=min(s*L/20.*lowDense,40.);
+  frag=vec4(s,exp(-s),0.,1.);
 }
 #endif
 #ifdef MARCH

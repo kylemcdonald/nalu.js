@@ -86,7 +86,7 @@ Set `scene.separateClouds = true` to use fixed exposure and composite clouds aft
 | --- | --- |
 | `air`, `response` | Clear sky radiance and the three rows of the camera colour matrix. |
 | `clouds` | Premultiplied linear radiance in RGB, remaining **transmission** in A. Composite as `clouds.rgb + clouds.a * background` before the lens response. |
-| `shadow`, `shadowOrigin` | Sunward optical depth at the cloud base over 160 km, centred at the returned [x, z] in km. |
+| `shadow`, `shadowOrigin` | Sunward optical depth at the cloud base in R and the share of sunlight that gets through in G, over 160 km, centred at the returned [x, z] in km. Use G when reading a coarse mip level. |
 | `ice` | Wind-aligned ice texture for a separate high layer. |
 | `deck` | Optional 2048² overhead view. RGBA stores the opacity in each quarter of the low cloud layer from bottom to top. |
 | `projection` | Overhead opacity in R and opacity times relative visible height in G. Both mip chains are filtered after integrating each column. |

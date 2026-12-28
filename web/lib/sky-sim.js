@@ -285,7 +285,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
   const seedMap = texture(2048, 2048, { format: gl.RGBA8, mip: true, wrap: gl.REPEAT })
   const flowMap = texture(512, 512, { wrap: gl.REPEAT })
   const iceMap = texture(2048, 2048, { mip: true, wrap: gl.REPEAT })
-  const shadowMap = texture(768, 768, { mip: true, format: gl.R16F })
+  const shadowMap = texture(768, 768, { mip: true, format: gl.RG16F })
   let deck, projection, deckKey, lastMoisture, deckTime
   const light = texture(3, 1)
   const maps = { milkyWay: texture(1, 1, { format: gl.R8 }) }
