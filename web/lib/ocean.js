@@ -612,6 +612,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     else under = null
     params.clearance = Math.max(0.12, params.height - (low ? under : 0))
     params.skim = low ? Math.min(1, Math.max(0, (9 - params.clearance) / 4)) : 0
+    params.lowest = 3 * Math.hypot(...primary.crest)
     // Never under water, whatever the caller asked for.
     if (low) params.height = Math.max(params.height, under + 0.12)
     if (hull) {

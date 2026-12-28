@@ -140,7 +140,7 @@ vec3 cumulusLight(vec3 d, float rho, vec3 E, vec3 above, vec3 below) {
 - Declare custom uniforms in the GLSL and supply their values by name in `uniforms`. For 2D and 3D samplers use `{ t: texture }`. The caller retains ownership of those textures. Choose unique names to avoid collisions with built-in uniforms.
 - With separate layers, `scene.cloudSteps` controls the density of ray samples (default 108). Set `scene.sim.cloudEpoch` for a field whose geometry is fixed in the wind frame. nalu can then translate its shadow map between frames. Increment the moisture revision if the field changes.
 
-To exercise the optional WebGL test, start the demo and run `npm test` with `NALU_BROWSER_URL` set to the demo root. It uses Playwright with Chromium. Set `PLAYWRIGHT_PATH` to an installed module entry point if needed.
+To exercise the optional WebGL tests, start the demo and run `npm test` with `NALU_BROWSER_URL` set to the demo root. They use Playwright with Chromium. Set `PLAYWRIGHT_PATH` to an installed module entry point if needed.
 
 ### How a frame is drawn
 
