@@ -230,7 +230,7 @@ Setting settingAt(Patches patches,vec2 here,float h,float foot,float dry,float r
   float wet=1.-sat(dryness(here+sun.xz*lowCell*.8));
   vec4 far=glowAt(nudged(patches,sun.xz*near),h+up),g=glowAt(patches,h)*(1.-dry);
   // Deep in shade, or behind nearly opaque cloud, the detail would not be seen.
-  if(far.x*wet<14.&&left>.06){
+  if(far.x*wet<4.&&left>.12){
     tau=0.;
     for(int j=0;j<2;j++){
       float x=j==0?.18:.62,w=j==0?.36:.64;

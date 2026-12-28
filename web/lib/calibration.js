@@ -65,7 +65,7 @@ export const weather = {
     ice: false,
     sheet: true,
     low: true,
-    sheetDepth: 11,
+    sheetDepth: 10,
     sheetVary: 0.04,
     lowBase: 0.53,
     lowThick: 0.69,
