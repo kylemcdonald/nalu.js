@@ -6,9 +6,9 @@ Nalu means wave or surf in Hawaiian. This library renders an open ocean and its 
 
 Run `npm start` with Node.js 22 or later. Open port 8791 in a browser with hardware acceleration and floating-point WebGL render targets. Set `PORT` to change the port. The server listens on all interfaces. No build or dependency install is required. You can also serve `web/` as a static site.
 
-Choose **Daytime**, **Sunset**, **Cloudy** or **Boats** with the scene buttons or keys 1–4. Each preset keeps its own settings until you reset it or reload the page. **Controls → Camera → Simulation speed** adjusts the clock for that scene.
+The demo opens on **Boats**, with the speedboat running a figure eight at 25 knots. Choose **Daytime**, **Sunset**, **Cloudy** or **Boats** with the scene buttons or keys 1–4. Each preset keeps its own settings until you reset it or reload the page. **Controls → Camera → Simulation speed** adjusts the clock for that scene.
 
-In **Boats**, drag to orbit the boat. Use the two icons in **Controls → Boats** to switch between the Cape Dory 27 and Yamaha 23 on the same sea. The camera, course, top speed and wake settings stay in place. Both start at 7 knots and slow through the turns. The speed readout beside the compass shows the actual speed.
+In **Boats**, drag to orbit the boat. Use the two icons in **Controls → Boats** to switch between the Cape Dory 27 and Yamaha 23 on the same sea. The sailboat holds a straight course at 8 knots. The speedboat reaches 25 knots at the crossing of its figure eight and slows through the turns. The camera and wake settings stay in place. The speed readout beside the compass shows the actual speed.
 
 Try turning off **Follow boat** and setting **Top speed** to zero. Watch the ripples spread past the foam they left behind. Press **Space** to pause, then vary **Foam persistence** to see how much of the older foam remains. **Wake foam** controls the amount of visible foam, **Wake turbulence** adjusts its roughness and **Wave height** scales the displacement.
 
@@ -177,12 +177,13 @@ const scene = createScene('boats')
 scene.capeDory = false
 scene.motorBoat = true
 scene.motorSpeed = 11.5       // top speed in m/s for either hull
+scene.course = null           // the figure eight, or a heading to hold in degrees from +z
 setBoatSpeed(scene, 6, 0)     // stop at six seconds
 setBoatSpeed(scene, 10, 9)    // resume at ten
 const [x, z, heading, speed] = boatAt(8, scene)
 ```
 
-Both boats follow the same figure eight in [scenes.js](web/lib/scenes.js). Heading is in radians from +z, speed in metres per second and `heel` in degrees. Set `motorSpeed` before playback. During playback, call `setBoatSpeed(scene, seconds, speed)` to preserve the course already traveled. Changing speed at an earlier time replaces subsequent changes.
+Both boats follow the same figure eight in [scenes.js](web/lib/scenes.js), at up to 7 knots until you change `motorSpeed`. Give `course` a heading in degrees to run straight through the origin instead. Set it before playback, as it also moves the wake already made. The heading from `boatAt` is in radians from +z, speed in metres per second and `heel` in degrees. Set `motorSpeed` before playback. During playback, call `setBoatSpeed(scene, seconds, speed)` to preserve the course already traveled. Changing speed at an earlier time replaces subsequent changes.
 
 Earlier `sailing` and `speedboat` scene names still select their respective hulls in `boats`. The previous `setMotorSpeed` and `speedboatAt` exports are aliases for `setBoatSpeed` and `boatAt`.
 
@@ -192,7 +193,7 @@ Earlier `sailing` and `speedboat` scene names still select their respective hull
 
 1. [bow.js](web/lib/bow.js) samples the moving sea at eight hull stations 36 times per simulated second. Each sample retains its own position and speed when the boat slows down. [hull.glsl](web/lib/hull.glsl) estimates the boat’s lift, trim and heel, the pressure at each side of the bow and the vertical motion relative to the water.
 2. [wake.js](web/lib/wake.js) estimates bow and stern pressure centres from changes in submerged width at several depths. [packets.glsl](web/lib/packets.glsl) emits divergent and transverse waves from those centres throughout the speed range. Both boats shed air along their sides. The outboard adds momentum and bubbles to the stern wash.
-3. The renderer sums the last twelve seconds of emissions on two grids. A 24 m square follows the hull continuously, resolving the new crests every 4.7 cm. It blends into a 128 m square fixed to the water. [crossing.glsl](web/lib/crossing.glsl) samples older waves there so the boat rides over its own wake.
+3. The renderer sums the last twelve seconds of emissions on two grids. A 24 m square follows the hull continuously, resolving the new crests every 4.7 cm. It blends into a 128 m square fixed to the water. On a straight course that square moves along in steps of whole metres. [crossing.glsl](web/lib/crossing.glsl) samples older waves there so the boat rides over its own wake.
 4. [rollers.glsl](web/lib/rollers.glsl) gives each divergent wave a narrow tip as it leaves the hull. The tip rounds off over about two seconds. The lip spills down a steep, clear face and the water churns behind it. The shader computes when each crest reached each point, how hard it was breaking there and how much of its foam trail remains. This works at arbitrary playback times, including after a seek.
 5. [contact.glsl](web/lib/contact.glsl) and [wake.glsl](web/lib/wake.glsl) displace the mesh and perturb its slopes in turbulent areas. [froth.glsl](web/lib/froth.glsl) breaks up the floating foam as it drifts with the sea. [water.glsl](web/lib/water.glsl) shades submerged bubbles beneath the sky reflection and lights the porous surface layer before the camera response.
 

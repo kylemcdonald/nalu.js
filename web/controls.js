@@ -107,10 +107,8 @@ function boatPicker(p, onChange) {
     button.setAttribute('aria-label', label)
     button.innerHTML = icon(symbol)
     button.onclick = () => {
-      p.motorBoat = type === 'speedboat'
-      p.capeDory = !p.motorBoat
+      onChange('boat', type)
       update()
-      onChange('motorBoat')
     }
     row.append(button)
   }
@@ -153,7 +151,7 @@ export function buildOptions(container, tab, p, onChange, pickFocus, changeSpeed
     input.id = 'opt-' + key
     if (section === 'Surface waves' || section === 'Ripples') shortWaves.push(input)
     if (tab === 3 && key !== 'showBoat') hull.push(input)
-    if (key === 'motorSpeed') input.title = 'Both boats reach this speed at the crossing and slow through turns.'
+    if (key === 'motorSpeed') input.title = 'On the figure eight, the boat reaches this speed at the crossing and slows through turns.'
     if (key === 'foamLifetime') input.title = 'How slowly bubbles fade after a crest passes. At zero, only fresh foam remains.'
     if (key === 'wakeTurbulence')
       input.title = 'Controls the choppy surface and fine bumps in the foam. Set to 0% to see the underlying crests.'

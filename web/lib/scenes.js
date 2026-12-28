@@ -23,7 +23,7 @@ function preset(name) {
     camera: { pos: [0, boats ? -22 : 0], yaw: 0, pitch: pitch[name], height: boats ? 13.2 : height },
     swellOnly: false, drift: 0,
     trainSlope: 0, trainHeading: -73, trainLength: 12.9, trainSpread: 0.54, trainWidth: 0.39,
-    capeDory: boats, motorBoat: false, motorSpeed: 3.6, throttle: [], followBoat: boats,
+    capeDory: boats, motorBoat: false, motorSpeed: 3.6, throttle: [], course: null, followBoat: boats,
     heel: 0, immersion: 0.235, foam: 1.06, foamLifetime: 3.2,
     wakeWidth: 1, wakeHeight: 1, wakeTurbulence: 1, breaking: 0.82,
     exposure: 1, glow: 1, blur: 0, lensBlur: 0, vignette: 1, displayHlg: 0,
@@ -95,8 +95,14 @@ export function setBoatSpeed(scene, seconds, speed) {
 // Both hulls run the same figure eight, starting at the crossing at full
 // speed and easing through turns. Differentiate the course to get the
 // tangent and speed. Negative times also describe a real stretch of wake.
+// With a course in degrees from +z they hold that heading instead, and pass
+// the same point at the same time.
 export function boatAt(seconds, scene) {
   const { speed, distance } = boatRun(scene, seconds)
+  if (Number.isFinite(scene.course)) {
+    const heading = scene.course * Math.PI / 180
+    return [distance * Math.sin(heading), distance * Math.cos(heading), heading, speed]
+  }
   const scale = 1 / Math.hypot(30, 19)
   const a = Math.PI + distance * scale
   const dx = -30 * Math.cos(a), dz = 19 * Math.cos(2 * a)

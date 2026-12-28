@@ -1,4 +1,4 @@
-import { hullWaves, doryWake, skiffWake, wakeGrid, fineWakeGrid } from './wake.js'
+import { hullWaves, doryWake, skiffWake, wakeGrid, broadWakeGrid, fineWakeGrid } from './wake.js'
 import { yamaha23, yamahaBadges, skiffSections } from './yamaha.js'
 import { presets, boatAt } from './scenes.js'
 import { bowHistory, quadrature } from './bow.js'
@@ -462,8 +462,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
   }
   function resolve(t, id, p) {
     const camera = p.camera
-    const course = (time) => boatAt(time, p)
-    const yacht = p.capeDory || p.motorBoat ? course(t) : [0, 0, 0, 0]
+    const voyage = (time) => boatAt(time, p)
+    const yacht = p.capeDory || p.motorBoat ? voyage(t) : [0, 0, 0, 0]
     const pos = p.followBoat ? camera.pos.map((x, i) => x + yacht[i]) : camera.pos
     // A shader cannot tell centimetres apart a thousand kilometres out. Count positions from the
     // nearest corner of a very large grid. The host's own geometry and clouds keep their frame.
@@ -479,10 +479,10 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
       hullPose: noiseMap,
       skiffShape: noiseMap,
       wakeMap: emptyWake,
-      wakeGrid,
+      wakeGrid: boatEnabled ? broadWakeGrid(yacht, p) : wakeGrid,
       fineGrid: boatEnabled ? fineWakeGrid(yacht) : wakeGrid,
       ...(p.motorBoat ? skiffWake : doryWake),
-      yacht, boatEnabled, course,
+      yacht, boatEnabled, voyageAt: voyage,
       decals: noiseMap,
       displayLut,
       ...p,
@@ -605,9 +605,9 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
       }
       params.hullMirror = mirror.tex
       stage?.('Hull motion')
-      Object.assign(params, history(t, primary, params.course, params.waveEpoch))
+      Object.assign(params, history(t, primary, params.voyageAt, params.waveEpoch))
       stage?.('Hull waves')
-      Object.assign(params, waves(params.fineGrid))
+      Object.assign(params, waves(params.wakeGrid, params.fineGrid))
     }
     // Waves reach no higher than this, so from further up it does not matter where they stand.
     const low = !inspect && params.height < 14

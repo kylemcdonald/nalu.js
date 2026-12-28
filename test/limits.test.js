@@ -19,10 +19,11 @@ test('the picture holds up at night, on long clocks and far from the origin', { 
       // Brightness of every pixel, once the sky and the water level under the eye have settled.
       const shoot = async (ocean, scene, t = 5) => {
         const { gl } = ocean, pixels = new Uint8Array(width * height * 4)
-        for (let i = 0; i < 8; i++) {
-          ocean.render(t, scene, { width, height })
-          if (i === 7) gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
-          gl.finish()
+        // The stars have to be fetched, which takes a while on a busy machine.
+        for (let i = 0, settling = true; settling || i < 8; i++) {
+          if (i === 2000) throw Error('The picture does not settle')
+          settling = ocean.render(t, scene, { width, height }).settling
+          gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
           await new Promise((done) => setTimeout(done, 2))
         }
         return Array.from({ length: width * height }, (_, i) => (pixels[4 * i] + pixels[4 * i + 1] + pixels[4 * i + 2]) / 3)

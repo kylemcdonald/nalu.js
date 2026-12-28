@@ -36,6 +36,13 @@ export const skiffWake = pressureSources(skiffSlices(), -3.83)
 // finer window moving continuously with the hull, centred 3 m aft.
 const size = 1024, fineSize = 512
 export const wakeGrid = [0, 0, 128]
+// A boat that holds its heading would leave that square. Take it along then,
+// most of it astern, in steps of whole metres: eight texels, so older waves
+// fall on the same samples again, also in the first mip levels.
+export function broadWakeGrid([x, z, heading], { course }) {
+  if (!Number.isFinite(course)) return wakeGrid
+  return [Math.round(x - 45 * Math.sin(heading)), Math.round(z - 45 * Math.cos(heading)), wakeGrid[2]]
+}
 export function fineWakeGrid([x, z, heading]) {
   return [x - 3 * Math.sin(heading), z - 3 * Math.cos(heading), 24]
 }
@@ -65,8 +72,8 @@ export function hullWaves(gl, map, target, layers, program, draw) {
     const dest = { fb: result.fb, x, w: patch.w, h: patch.h }
     draw(contact, dest, { ...grid, wavePatch: patch.tex, facePatch: patch.maps[1] })
   }
-  return fineGrid => {
-    accumulate(patch, wakeGrid, 0)
+  return (broadGrid, fineGrid) => {
+    accumulate(patch, broadGrid, 0)
     draw(crossing, pose, { wavePatch: patch.tex })
     accumulate(fine, fineGrid, size)
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, result.tex)

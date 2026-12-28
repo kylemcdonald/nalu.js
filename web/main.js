@@ -11,17 +11,26 @@ const scenes = [...document.querySelectorAll('[data-scene]')]
 const quality = $('quality')
 const query = new URLSearchParams(location.search)
 const requested = query.get('shot')?.toLowerCase()
-const shot = requested === 'sailing' || requested === 'speedboat' ? 'boats' : requested
-const preset = name => ({ ...createScene(name), rate: 1, showBoat: true })
+const shot = sceneNames.includes(requested) ? requested : query.has('swells') ? 'daytime' : 'boats'
+// What each boat does when it is chosen. The yacht holds a course as close to the wind as her sails are set.
+const trips = {
+  speedboat: { motorBoat: true, capeDory: false, motorSpeed: 25 * 1852 / 3600, course: null },
+  sailboat: { motorBoat: false, capeDory: true, motorSpeed: 8 * 1852 / 3600, course: 34 },
+}
+const board = (scene, boat) => Object.assign(scene, trips[boat])
+const preset = name => {
+  const scene = { ...createScene(name), rate: 1, showBoat: true }
+  return name === 'boats' ? board(scene, 'speedboat') : scene
+}
 const states = new Map(sceneNames.map((name) => [name, preset(name)]))
-if (requested === 'speedboat' || query.get('boat') === 'speedboat') states.set('boats', preset('speedboat'))
+if (requested === 'sailing' || query.get('boat') === 'sailboat') board(states.get('boats'), 'sailboat')
 // Keep the whole hull in the initial view on a portrait phone, including
 // broadside turns. Once the user zooms, leave their lens alone.
 const boatFocal = states.get('boats').focal
 const fitBoat = () => Math.max(focalMin, boatFocal * Math.min(1, innerWidth / innerHeight))
 let fitted = fitBoat()
 states.get('boats').focal = fitted
-let scene = states.get(shot) ?? states.get('daytime')
+let scene = states.get(shot)
 let tab = 0, ocean, zoomTimeout, markTimeout
 let time = 0, last = 0, dirty = true, paused = query.has('paused')
 let frames = 0, elapsed = 0, limit = 2160
@@ -35,7 +44,7 @@ if (query.get('swells') === 'parallel')
 function updateUrl() {
   const url = new URL(location.href)
   url.searchParams.set('shot', scene.name)
-  if (scene.motorBoat) url.searchParams.set('boat', 'speedboat')
+  if (scene.name === 'boats') url.searchParams.set('boat', scene.motorBoat ? 'speedboat' : 'sailboat')
   else url.searchParams.delete('boat')
   url.searchParams.delete('swells')
   if (+quality.value) url.searchParams.set('quality', quality.value)
@@ -121,8 +130,20 @@ function cameraHint() {
   $('touchHelp').textContent = 'Drag to ' + action + ' · Pinch to zoom · Slide two fingers to move'
 }
 
-function changeOption(key) {
-  if (key === 'motorBoat') updateUrl()
+function changeOption(key, value) {
+  if (key === 'boat') {
+    const from = boatAt(time, scene)
+    board(scene, value)
+    // Start at the first point of the new course, with a wake as if the boat had been under way
+    // for a while. The sea and sky carry on, and a free camera keeps its place beside the boat.
+    scene.throttle = [{ speed: scene.motorSpeed, time, distance: 0 }]
+    if (!following()) {
+      const to = boatAt(time, scene)
+      scene.camera.pos = scene.camera.pos.map((x, i) => x + to[i] - from[i])
+    }
+    updateRange($('opt-motorSpeed'), scene.motorSpeed, knots(scene.motorSpeed))
+    updateUrl()
+  }
   if (key === 'followBoat' || (key === 'showBoat' && scene.followBoat)) {
     if (following()) {
       // Reacquire the boat from a free camera, even if it has gone out of sight.

@@ -8,7 +8,7 @@ import {
 import { yamaha23, skiffSections } from '../web/lib/yamaha.js'
 import { calibration } from '../web/lib/calibration.js'
 import { rate, sampleCourse } from '../web/lib/bow.js'
-import { doryWake, skiffWake, pressureSources, fineWakeGrid } from '../web/lib/wake.js'
+import { doryWake, skiffWake, pressureSources, fineWakeGrid, broadWakeGrid, wakeGrid } from '../web/lib/wake.js'
 import { resources } from '../web/lib/resources.js'
 import { chapters } from '../web/guide-text.js'
 import { EPOCH, TURN, epochOf, turnPerEpoch } from '../web/lib/spectrum.js'
@@ -205,6 +205,29 @@ test('the shared course crosses itself and reports the velocity along its tangen
   assert.ok(Math.hypot(...first.slice(0, 2), ...second.slice(0, 2)) < 1e-10)
   assert.ok(Math.abs(first[2] - second[2]) > 1)
   assert.ok(speedboatAt(crossing + Math.PI * scale / 2, scene)[3] < first[3])
+})
+
+test('a straight course holds its heading through changes of speed, and the broad wake keeps up', () => {
+  const scene = createScene('sailing')
+  assert.equal(scene.course, null)
+  scene.course = 34
+  scene.motorSpeed = 4
+  setBoatSpeed(scene, 10, 15)
+  const heading = 34 * Math.PI / 180
+  for (const t of [-12, 0, 5, 10, 11.7, 7200]) {
+    const [x, z, angle, speed] = boatAt(t, scene)
+    const distance = t < 10 ? 4 * t : 40 + 15 * (t - 10)
+    assert.ok(Math.abs(x - distance * Math.sin(heading)) < 1e-8 && Math.abs(z - distance * Math.cos(heading)) < 1e-8)
+    assert.equal(angle, heading)
+    assert.equal(speed, t < 10 ? 4 : 15)
+    // The hull and at least a hundred metres of its wake are inside, clear of the faded edge.
+    const [u, v, span] = broadWakeGrid([x, z, angle], scene)
+    assert.ok(Number.isInteger(u) && Number.isInteger(v))
+    for (const d of [7, -100])
+      for (const at of [x + d * Math.sin(heading) - u, z + d * Math.cos(heading) - v])
+        assert.ok(Math.abs(at) < 0.45 * span, `${d} m along the course at ${t} s`)
+  }
+  assert.deepEqual(broadWakeGrid(boatAt(40, createScene('boats')), createScene('boats')), wakeGrid)
 })
 
 test('changing throttle preserves earlier wake samples and never moves the hull instantly', () => {
