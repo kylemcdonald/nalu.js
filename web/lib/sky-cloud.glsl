@@ -218,6 +218,34 @@ float sampleDensity(Patches patches,vec2 at,float h,float foot,float dry){
   float x=erode(m.x,min(n,.96));
   return (1.-exp(-mix(16.,3.,sat(lowSoft))*x))*thicker(h);
 }
+// How a cloud throws sunlight on, for light that has met one droplet.
+float dropPhase(float c){return .55*hg(.86,c)+.30*hg(.5,c)+.15*hg(-.25,c);}
+// What the light inside a cloud depends on. Call this right after sampleDensity at the same
+// point. The path tracer in offline/ calls it too, so the network learns from these very numbers.
+struct Setting{float front;vec4 a,b;}; // front: optical depth toward the sun
+Setting settingAt(Patches patches,vec2 here,float h,float foot,float dry,float rho,float left,float c){
+  float deep=inside;
+  // The nearest stretch toward the sun with every detail, the rest from the voxels.
+  float near=min(.09*lowCell,.35*lowThick),up=near*sun.y/lowThick,tau=near*rho*lowDense;
+  float wet=1.-sat(dryness(here+sun.xz*lowCell*.8));
+  vec4 far=glowAt(nudged(patches,sun.xz*near),h+up),g=glowAt(patches,h)*(1.-dry);
+  // Deep in shade, or behind nearly opaque cloud, the detail would not be seen.
+  if(far.x*wet<14.&&left>.06){
+    tau=0.;
+    for(int j=0;j<2;j++){
+      float x=j==0?.18:.62,w=j==0?.36:.64;
+      vec2 by=sun.xz*near*x;
+      tau+=w*near*lowDense*sampleDensity(nudged(patches,by),here+by,h+up*x,foot+near*.10,dry);
+    }
+  }
+  Setting s;
+  s.front=tau+far.x*wet;
+  // Depths toward the sun, twice, then away from it, up and down; how far inside the skin;
+  // the angle between the line of sight and the sun; and how high the sun stands.
+  s.a=1./(1.+vec4(1.,.15,.15,.15)*vec4(s.front,s.front,g.w,g.y));
+  s.b=vec4(1./(1.+.15*g.z),deep,sqrt(max(0.,.5-.5*c)),sun.y);
+  return s;
+}
 #ifdef USE_SHADOW
 // The low clouds along sunbeams, stored where each beam leaves the cloud base: optical depth,
 // and the share of light that gets through. Blurring depth would let one thick cloud darken the

@@ -45,7 +45,7 @@ for (let l = 0.4; l <= 0.70001; l += 0.002) {
 const rayleigh = LAMBDA.map((l) => (0.008569 * l ** -4 * (1 + 0.0113 * l ** -2 + 0.00013 * l ** -4)) / 8)
 const ozone = LAMBDA.map((l) => (at(OZONE, l) * 1e-21 * 300 * 2.687e16) / 15)
 
-const FILES = ['common', 'air', 'noise', 'ice', 'cloud', 'grow', 'view', 'march', 'scene', 'stars']
+const FILES = ['common', 'air', 'noise', 'ice', 'cloud', 'grow', 'view', 'scatter', 'march', 'scene', 'stars']
 const FULL = `out vec2 uv;
 void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(uv*2.-1.,0.,1.);}`
 
@@ -86,7 +86,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     glow: ['GLOW', common + cloud + src.grow],
     shadow: ['SHADOW', common + cloud + view + rays],
     deck: ['DECK', common + cloud + rays],
-    march: ['MARCH', common + shade + view + rays],
+    march: ['MARCH', common + shade + view + (cumulus ? '' : src.scatter) + rays],
     resolve: ['RESOLVE', common + cloud + view + src.march],
     scene: ['SCENE', common + shade + view + src.scene],
     light: ['LIGHT', common + shade + view + src.scene],
@@ -688,7 +688,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     return out
   }
   return {
-    gl, render, read, meter, prepareNight, dome, billows, get modelMap() { return built.modelMap }, get glowMap() { return built.glowMap }, get sdfMap() { return built.sdfMap }, get boost() { return boost }, tables, iceMap, shadowMap, weather, texture, free, uniforms, light, air: AIR,
+    gl, render, read, meter, prepareNight, dome, billows, get modelMap() { return built.modelMap }, get glowMap() { return built.glowMap }, get sdfMap() { return built.sdfMap }, get boost() { return boost }, tables, iceMap, shadowMap, weather, dryMap, texture, free, uniforms, light, air: AIR,
     get low() { return frames?.low[0] },
     get deck() { return deckKey && deck },
     get deckTime() { return deckKey && deckTime },

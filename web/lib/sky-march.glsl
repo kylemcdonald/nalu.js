@@ -62,21 +62,6 @@ uniform float separate,volumeEnd;
 uniform int steps;
 uniform float shafts;             // 1 lets the clouds shade the air
 uniform vec2 frameSize,nudge;     // nudge: where in its pixel this frame's ray goes
-// Sunlight inside a cloud, per steradian and unit of sunlight. Three parts:
-// light not yet scattered, light bent a few times and still going roughly
-// forward, and light that has forgotten where it came from. The last follows
-// the diffusion solution for a slab: it falls in a straight line from the lit
-// side (front, optical depth to it) to the dark one (back).
-const float SKIN=6.; // depth over which diffuse light leaks out: 1.42/(1-g) for a slab, less for a heap
-float sunInside(float front,float back,float c){
-  float peak=.55*hg(.86,c)+.30*hg(.5,c)+.15*hg(-.25,c),wide=.6*hg(.42,c)+.4*hg(-.12,c);
-  float all=front+back;
-  float even=(back+SKIN)/(all+2.*SKIN)*all/(all+5.);
-  // Diffuse light needs a few bounces to build up, which leaves skins and
-  // bulges darker than creases: the powdered-sugar look of Schneider and Vos.
-  even*=(1.-.34*exp(-.5*front)*sat(.7-.6*c))*mix(.42,1.,exp(-.07*front));
-  return peak*exp(-front)+.80*wide*exp(-.20*front)+(.30+.14*sat(sun.y))*even;
-}
 // Compress distance for a nearly uniform grid nearby and wider steps in
 // the distance. Both directions are needed to jump over unoccupied cells.
 float falloffDistance;
@@ -115,7 +100,7 @@ void main(){
     if(a>=b)some=false;
   }
   if(some){
-    float c=dot(d,sun),shade=sheetDirect();
+    float c=dot(d,sun),shade=sheetDirect(),glint=dropPhase(c);
     float sheet=smoothstep(0.,1.,sheetDepth);
     vec3 above=mix(skyMean(),sheetGlow(),sheet*(1.-sat(sheetBreak*1.4)));
     vec3 below=seaMean()*mix(1.,.5,sat(lowCover))*mix(1.,1.3*diffused(sheetDepth),sheet*(1.-sat(sheetBreak*1.4)));
@@ -200,26 +185,11 @@ void main(){
 #ifdef CUSTOM_CUMULUS
         vec3 src=cumulusLight(d,rho,E,above,below);
 #else
-        float deep=inside;
-        // The nearest stretch toward the sun with every detail, the rest from the voxels.
-        float near=min(.09*lowCell,.35*lowThick),up=near*sun.y/lowThick,tau=near*k;
-        float wet=1.-sat(dryness(here+sun.xz*lowCell*.8));
-        vec4 g=glowAt(nudged(patches,sun.xz*near),h+up);
-        // Deep in shade, or behind nearly opaque cloud, the detail would not be seen.
-        if(g.x*wet<14.&&left>.06){
-          tau=0.;
-          for(int j=0;j<2;j++){
-            float x=j==0?.18:.62,w=j==0?.36:.64;
-            vec2 by=sun.xz*near*x;
-            tau+=w*near*lowDense*sampleDensity(nudged(patches,by),here+by,h+up*x,foot+near*.10,dry);
-          }
-        }
-        float front=tau+g.x*wet,back=glowAt(patches,h).w*(1.-dry);
-        vec3 src=E*sunInside(front,back,c);
-        // Skylight seeps down and light from the sea seeps up; near its skin a cloud is open to both.
-        float roof=g.y*(1.-dry),ground=g.z*(1.-dry),open=.45*(1.-deep)*(1.-deep);
-        float sky=mix((ground+SKIN)/(roof+ground+2.*SKIN),.62,open)*exp(-.012*roof);
-        src+=(above*sky+below*(1.-sky))*(1.-.30*sat(k*.02)*exp(-3.*deep));
+        // Light that met one droplet, then all that met more: from the sun, and from the sky
+        // above and the sea below, which between them light every path that finds a way out.
+        Setting set=settingAt(patches,here,h,foot,dry,rho,left,c);
+        vec2 more=scattered(set.a,set.b);
+        vec3 src=E*(glint*exp(-set.front)+more.x)+mix(below,above,more.y);
 #endif
         float keep=exp(-k*dt);
         vec3 add=src*(1.-keep);

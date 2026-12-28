@@ -126,6 +126,20 @@ To exercise the optional WebGL test, start the demo and run `npm test` with `NAL
 
 The sea is a mesh of about a million small triangles, and its shader is expensive. To shade each pixel only once, [mesh.glsl](web/lib/mesh.glsl) works out the corners into a texture, [sea.glsl](web/lib/sea.glsl) draws the number of the triangle each pixel shows, and [water.glsl](web/lib/water.glsl) then shades the picture in a single pass. Drawing and shading together would run the shader several times per pixel, because GPUs shade whole 2×2 blocks for every triangle.
 
+### How light moves through the clouds
+
+Light that has met one droplet is followed exactly, along the line to the sun. Most of the light in a cloud has met many. [sky-scatter.glsl](web/lib/sky-scatter.glsl) estimates that part with a network of 162 numbers at each step of the ray, an idea from [Neural Clouds](https://github.com/kylemcdonald/neural-clouds). `settingAt` in [sky-cloud.glsl](web/lib/sky-cloud.glsl) supplies its eight inputs, among them the depth of cloud toward the sun, away from it, above and below.
+
+The network learned from paths traced through the clouds this library draws. [scatter.glsl](offline/scatter.glsl) runs in the browser and calls the same density code and the same `settingAt`. To train it again after changing the shape of the clouds or the inputs, start the demo and run these commands. The trainer needs Python with NumPy and PyTorch. The tracer finds Playwright and Chromium through `PLAYWRIGHT_PATH`, `CHROMIUM_PATH` and `CHROMIUM_FLAGS`.
+
+```sh
+node offline/scatter.mjs http://localhost:8791/ data/scatter
+python offline/train.py data/scatter --study   # test on kinds of cloud left out of the training
+python offline/train.py data/scatter           # write web/lib/sky-scatter.glsl
+```
+
+On cloud presets it had not seen, its sunlight was off by 26 to 34% of the mean. The formula it replaced was off by 50 to 69% after matching its brightness, and was otherwise more than twice too bright.
+
 ### Boats
 
 `createScene('boats')` starts with the Cape Dory and a following camera. Switch hulls by changing `capeDory` and `motorBoat`. You can also enable either boat on another sea. Water-only scenes skip the hull and wake buffers.

@@ -71,6 +71,15 @@ test('offscreen layers project the volume and respond to weather edits', { skip:
         if (b[i] > 16) count++
       }
       const before = pixels(first.projection, 11, 0, 0, 1)[0]
+      // Depth and light agree in each texel. Over a wide area the light is the average of the
+      // light, which is more than the average depth would let through.
+      const shade = pixels(first.shadow, 0, 256, 256, 256, true), wide = pixels(first.shadow, 8, 1, 1, 1, true)
+      let shadeError = 0, light = 0
+      for (let i = 0; i < shade.length; i += 4) {
+        shadeError = Math.max(shadeError, Math.abs(shade[i + 1] - Math.exp(-shade[i])))
+        light += shade[i + 1] / 65536
+      }
+      const shadow = { error: shadeError, light, wide: wide[1], depth: Math.exp(-wide[0]) }
       const guide = texture(1)
       scene.cloudMoisture = { texture: guide, span: 180, revision: 0 }
       const dry = pixels(render().projection, 11, 0, 0, 1)[0]
@@ -115,7 +124,7 @@ test('offscreen layers project the volume and respond to weather edits', { skip:
       return {
         red, columns, open, drift,
         posted, maxError, count, before, dry, wet, dimensions, clear, color: Array.from(color),
-        stale: !!(empty.deck || empty.projection || normal.clouds),
+        shadow, stale: !!(empty.deck || empty.projection || normal.clouds),
         error: gl.getError(), retained: gl.isFramebuffer(target.fb) && gl.isTexture(guide),
       }
     })
@@ -126,6 +135,8 @@ test('offscreen layers project the volume and respond to weather edits', { skip:
     assert(Math.abs(result.drift - .1) < 1e-5)
     assert.equal(result.posted, true)
     assert.equal(result.stale, false)
+    assert(result.shadow.error < 2e-3 && Math.abs(result.shadow.wide - result.shadow.light) < .01, JSON.stringify(result.shadow))
+    assert(result.shadow.wide > result.shadow.depth + .02, JSON.stringify(result.shadow))
     assert.equal(result.retained, true)
     assert.deepEqual(result.clear, [0, 0, 0, 1])
     assert.deepEqual(result.dimensions, [300, 150])
