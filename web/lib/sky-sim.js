@@ -49,7 +49,7 @@ const FILES = ['common', 'air', 'noise', 'ice', 'cloud', 'grow', 'view', 'march'
 const FULL = `out vec2 uv;
 void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(uv*2.-1.,0.,1.);}`
 
-export async function createSky(gl, gpu, { volume = 128 } = {}) {
+export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
   if (!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')))
     throw Error('The sky needs WebGL 2 with floating-point render targets.')
   const src = Object.fromEntries(
@@ -63,6 +63,9 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
   )
   const { common, cloud, view } = src
   const shade = '#define USE_SHADOW\n' + cloud
+  // The same density function supplies the camera, reflection dome,
+  // overhead projection and sunlight map. Keep the resolve independent.
+  const rays = cumulus ? '#define CUSTOM_CUMULUS\n' + cumulus.glsl + '\n' + src.march : src.march
   const code = {
     pass: ['PASS', common + src.air],
     sunTable: ['SUNLIGHT', common + src.air],
@@ -81,14 +84,15 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
     occupied: ['OCCUPIED', common + cloud + src.grow],
     spread: ['SPREAD', common + cloud + src.grow],
     glow: ['GLOW', common + cloud + src.grow],
-    shadow: ['SHADOW', common + cloud + view + src.march],
-    deck: ['DECK', common + cloud + src.march],
-    march: ['MARCH', common + shade + view + src.march],
+    shadow: ['SHADOW', common + cloud + view + rays],
+    deck: ['DECK', common + cloud + rays],
+    march: ['MARCH', common + shade + view + rays],
     resolve: ['RESOLVE', common + cloud + view + src.march],
     scene: ['SCENE', common + shade + view + src.scene],
     light: ['LIGHT', common + shade + view + src.scene],
     stars: ['STARS', common + src.stars],
   }
+  if (cumulus) for (const name of ['volume', 'model', 'occupied', 'spread', 'glow']) delete code[name]
   // Compile everything first, then collect, so the driver can work in parallel.
   const head = '#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler3D;\n'
   const compile = (type, text) => {
@@ -267,7 +271,7 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
   }
   const weather = texture(1024, 1024, { mip: true, wrap: gl.REPEAT })
   const dryMap = texture(1024, 1024, { wrap: gl.REPEAT, format: gl.RG16F })
-  const billows = texture(volume, volume, { depth: volume, format: gl.RGBA8, mip: true, wrap: gl.REPEAT })
+  const billows = !cumulus && texture(volume, volume, { depth: volume, format: gl.RGBA8, mip: true, wrap: gl.REPEAT })
   // One tile of low clouds: the model, the distance to it, and light through it.
   const tile = { depth: 32, wrap: gl.REPEAT, wrapR: gl.CLAMP_TO_EDGE }
   // There are two: one in the sky, and one that the next is built in. They trade places
@@ -275,9 +279,9 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
   const model = () => texture(512, 512, { ...tile, depth: 64, format: gl.RG8, mip: true })
   const near = () => texture(128, 128, { ...tile, format: gl.R16F })
   const glows = () => texture(128, 128, tile)
-  let built = { modelMap: model(), sdfMap: near(), glowMap: glows() },
-    next = { modelMap: model(), sdfMap: near(), glowMap: glows() }
-  const scratch = near()
+  const field = () => ({ modelMap: model(), sdfMap: near(), glowMap: glows() })
+  let built = cumulus ? {} : field(), next = !cumulus && field()
+  const scratch = !cumulus && near()
   const seedMap = texture(2048, 2048, { format: gl.RGBA8, mip: true, wrap: gl.REPEAT })
   const flowMap = texture(512, 512, { wrap: gl.REPEAT })
   const iceMap = texture(2048, 2048, { mip: true, wrap: gl.REPEAT })
@@ -288,6 +292,7 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
   const dome = texture(1024, 256, { mip: true, wrap: gl.REPEAT, wrapT: gl.CLAMP_TO_EDGE })
   const domeLow = [texture(512, 128, { wrap: gl.REPEAT, wrapT: gl.CLAMP_TO_EDGE }), texture(512, 128)]
   shared = {
+    ...cumulus?.uniforms,
     'rayleigh': rayleigh,
     ozone,
     sunTable: tables.sun,
@@ -315,8 +320,10 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
     nudge: [0, 0],
     milkyWay: maps.milkyWay,
   }
-  for (let k = 0; k < volume; k++) draw('volume', [billows], { slice: k }, { layer: k })
-  mipmap(billows)
+  if (billows) {
+    for (let k = 0; k < volume; k++) draw('volume', [billows], { slice: k }, { layer: k })
+    mipmap(billows)
+  }
   draw('weather', [weather])
   draw('dry', [dryMap])
   mipmap(weather)
@@ -551,7 +558,7 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
     const spot = [(camera.x ?? 0) / 1000, (camera.z ?? 0) / 1000, (camera.lift ?? camera.height) / 1000]
     const travel = Math.hypot(...spot.map((v, i) => v - pastSpot[i]))
     let renewed = false
-    if (cloudy && tend(p, u, settle > 1, stage)) {
+    if (cloudy && !cumulus && tend(p, u, settle > 1, stage)) {
       Object.assign(shared, built)
       count = Math.min(count, 8)
       shadowAt = undefined
@@ -579,13 +586,21 @@ export async function createSky(gl, gpu, { volume = 128 } = {}) {
       }
     } else deckKey = undefined
     lastMoisture = moisture
-    if (Math.hypot(spot[0] - shadowSpot[0], spot[1] - shadowSpot[1]) > 1) shadowAt = undefined
-    if (cloudy && (fresh || settle > 1 || shadowAt === undefined || Math.abs(t - shadowAt) > 0.4)) {
+    // A fixed custom field can translate its sun map exactly like the deck.
+    // Recentring on the eye every few frames resamples fine shadows against
+    // a different grid. Snap the map origin to whole groups of 192 texels.
+    const fixed = cumulus && u.separate && p.cloudEpoch != null
+    const centre = fixed ? u.lowWind.map((v, i) => 40 * Math.round((spot[i] - v * (t - mapTime)) / 40)) : spot
+    const moved = Math.hypot(centre[0] - shadowSpot[0], centre[1] - shadowSpot[1]) > 1
+    if (cloudy && (fresh || moved || shadowAt === undefined || (!fixed && (settle > 1 || Math.abs(t - shadowAt) > 0.4)))) {
       stage?.('Cloud volume')
-      draw('shadow', [shadowMap])
+      draw('shadow', [shadowMap], fixed ? {
+        ...uniforms(p, mapTime, { ...camera, x: centre[0] * 1000, z: centre[1] * 1000 }),
+        moistureFrame: [u.moistureFrame[0], 0],
+      } : {})
       mipmap(shadowMap)
-      shadowAt = t
-      shadowSpot = spot
+      shadowAt = fixed ? mapTime : t
+      shadowSpot = centre
     }
     if (cloudy) shared.shadowDrift = u.lowWind.map((v, i) => v * (t - shadowAt) - spot[i] + shadowSpot[i])
     if (cloudy) shadowOrigin = shared.shadowDrift.map((d, i) => d + spot[i])

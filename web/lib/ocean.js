@@ -15,7 +15,7 @@ void main(){
   gl_Position=vec4(uv*2.-1.,0.,1.);
 }`
 // The canvas belongs to this instance. No UI, clock or event listeners are installed.
-export async function createOcean(canvas, { inspect = false, geometry = false } = {}) {
+export async function createOcean(canvas, { inspect = false, geometry = false, cumulus } = {}) {
   if (inspect && geometry) throw new TypeError('Choose either inspection or geometry output')
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: false })
   if (!gl || !(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')))
@@ -24,14 +24,14 @@ export async function createOcean(canvas, { inspect = false, geometry = false } 
     )
   const gpu = resources(gl)
   try {
-    return await initialize(canvas, gl, gpu, inspect, geometry)
+    return await initialize(canvas, gl, gpu, inspect, geometry, cumulus)
   } catch (error) {
     gpu.dispose()
     throw error
   }
 }
 
-async function initialize(canvas, gl, gpu, inspect, geometry) {
+async function initialize(canvas, gl, gpu, inspect, geometry, cumulus) {
   const names = [
     'common',
     'evolve',
@@ -136,7 +136,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry) {
   const sea = program('sea', 'sea', [provoking])
   const water = program('water', 'light')
   const air = program('air', 'far')
-  const skyLink = await linkSky(gl, gpu)
+  const skyLink = await linkSky(gl, gpu, cumulus)
   const range = program('range')
   const ground = program('ground')
   const coc = program('coc')

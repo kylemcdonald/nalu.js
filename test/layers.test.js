@@ -85,13 +85,45 @@ test('offscreen layers project the volume and respond to weather edits', { skip:
       const dimensions = [canvas.width, canvas.height]
       const normal = ocean.render(5, createScene('daytime'))
       ocean.dispose()
+      // A host-supplied half deck is opaque east of the origin and
+      // emits only red light. The camera and projection must agree.
+      const custom = await createOcean(canvas, { cumulus: {
+        uniforms: { boundary: 1 },
+        glsl: `
+          uniform float boundary;
+          vec2 cumulusSample(vec2 at,float h,float foot){
+            float x=cloudFrame(at).x-boundary;
+            return vec2(step(0.,x),max(0.,-x));
+          }
+          vec3 cumulusLight(vec3 d,float rho,vec3 E,vec3 above,vec3 below){
+            return vec3(100.,0.,0.);
+          }
+        `,
+      } })
+      Object.assign(scene.sim, { low: true, lowDense: 60, lowWind: 10, lowWindTo: 90 })
+      scene.cloudSteps = 160
+      scene.camera = { pos: [4000, 0], height: 50, pitch: .6, yaw: 0 }
+      await custom.prepare(scene)
+      const frame = custom.render(5, scene, { target, width: 256, height: 256 })
+      const red = Array.from(pixels(frame.clouds, 0, 128, 128, 1, true))
+      const columns = [900, 1024, 1150].map(x => pixels(frame.projection, 0, x, 1024, 1)[0])
+      scene.camera.pos = [-4000, 0]
+      const west = custom.render(15, scene, { target, width: 256, height: 256 })
+      const open = Array.from(pixels(west.clouds, 0, 128, 128, 1, true))
+      const drift = west.shadowOrigin[0] - frame.shadowOrigin[0]
+      custom.dispose()
       return {
+        red, columns, open, drift,
         posted, maxError, count, before, dry, wet, dimensions, clear, color: Array.from(color),
         stale: !!(empty.deck || empty.projection || normal.clouds),
         error: gl.getError(), retained: gl.isFramebuffer(target.fb) && gl.isTexture(guide),
       }
     })
     assert.equal(result.error, 0)
+    assert.deepEqual(result.columns, [0, 0, 255])
+    assert(result.red[0] > 50 && result.red[1] < 5 && result.red[3] < .01)
+    assert.deepEqual(result.open, [0, 0, 0, 1])
+    assert(Math.abs(result.drift - .1) < 1e-5)
     assert.equal(result.posted, true)
     assert.equal(result.stale, false)
     assert.equal(result.retained, true)

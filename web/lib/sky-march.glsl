@@ -7,12 +7,18 @@ layout(location=0) out vec4 frag;
 layout(location=1) out vec2 projection;
 uniform float deckSpan;
 vec4 projectCloud(vec2 at){
+#ifndef CUSTOM_CUMULUS
   Patches patches=patchesAt(at);
   float dry=dryness(at);
+#endif
   vec4 column=vec4(0.);
   for(int i=0;i<12;i++){
     float h=(float(i)+.5)/12.;
+#ifdef CUSTOM_CUMULUS
+    column[i/3]+=cumulusSample(at,h,deckSpan/2048.).x;
+#else
     column[i/3]+=sampleDensity(patches,at,h,deckSpan/2048.,dry);
+#endif
   }
   return 1.-exp(-column*(lowDense*lowThick/12.));
 }
@@ -37,7 +43,11 @@ void main(){
   float s=0.,mu=max(sun.y,.03),L=min(lowThick/mu,30.);
   for(int i=0;i<20;i++){
     float t=L*(float(i)+.5)/20.;
+#ifdef CUSTOM_CUMULUS
+    s+=cumulusSample(at+sun.xz*t,t*mu/lowThick,160./768.).x;
+#else
     s+=lowBulk(at+sun.xz*t,t*mu/lowThick,1.5);
+#endif
   }
   frag=vec4(min(s*L/20.*lowDense,40.),0.,0.,1.);
 }
@@ -68,7 +78,7 @@ float sunInside(float front,float back,float c){
 }
 // Compress distance for a nearly uniform grid nearby and wider steps in
 // the distance. Both directions are needed to jump over unoccupied cells.
-const float falloffDistance=20.;
+float falloffDistance;
 float gridAt(float s){return s/(1.+abs(s)/falloffDistance);}
 float distanceAt(float u){return u/max(1.e-6,1.-abs(u)/falloffDistance);}
 void main(){
@@ -112,6 +122,9 @@ void main(){
     // path through the slab makes bands that crawl along silhouettes. Empty
     // space skips must not move any of the later sample positions either.
     float rate=108./float(steps);
+    // Extra samples matter most near the camera. Keep the asymptotic
+    // spacing in the distance where a pixel already covers a large area.
+    falloffDistance=20.*min(1.,sqrt(rate));
     float first=max(.0105,.00285*a);
     // The final sample (j=432) must reach the chosen far limit even
     // when a ray starts inside the volume and grazes the whole layer.
@@ -149,8 +162,17 @@ void main(){
       if(s<nextCloud)continue;
       vec2 here=d.xz*s;
       float h=(climb(eye,mu,s)-lowBase)/lowThick;
+      // Prefilter the nearest few hundred metres. A single small wisp
+      // touching the lens would otherwise cover the entire picture.
+      float focus=smoothstep(.02,.54,s);
+      float foot=max(max(s*pixel*1.45,dt*.38),.095*(1.-focus));
+#ifdef CUSTOM_CUMULUS
+      vec2 cloud=cumulusSample(here,h,foot);
+      float clear=cloud.y;
+#else
       Patches patches=patchesAt(here);
       float clear=clearAt(patches,clamp(h,0.,1.))*lowCell;
+#endif
       if(clear>dt){
         float until=s+.85*clear;
         if(fine){
@@ -162,16 +184,22 @@ void main(){
         }else nextCloud=until;
         continue;
       }
+#ifdef CUSTOM_CUMULUS
+      float rho=cloud.x;
+#else
       float dry=dryness(here);
       if(dry>=1.)continue;
-      // Prefilter the nearest few hundred metres. A single small wisp
-      // touching the lens would otherwise cover the entire picture.
-      float focus=smoothstep(.02,.54,s);
-      float foot=max(max(s*pixel*1.45,dt*.38),.095*(1.-focus));
       float rho=sampleDensity(patches,here,h,foot,dry);
-      rho*=mix(.12,1.,focus)*(1.-smoothstep(.65*volumeEnd,volumeEnd,s));
-      if(rho>.002){
-        float k=rho*lowDense,deep=inside;
+#endif
+      float effective=rho*mix(.12,1.,focus)*(1.-smoothstep(.65*volumeEnd,volumeEnd,s));
+      if(effective>.002){
+        float k=effective*lowDense;
+        float hh=lowBase+h*lowThick,ms=(r*dot(zenith,sun)+s*c)/(R0+hh);
+        vec3 E=sunlight(hh,ms)*shade;
+#ifdef CUSTOM_CUMULUS
+        vec3 src=cumulusLight(d,rho,E,above,below);
+#else
+        float deep=inside;
         // The nearest stretch toward the sun with every detail, the rest from the voxels.
         float near=min(.09*lowCell,.35*lowThick),up=near*sun.y/lowThick,tau=0.;
         for(int j=0;j<2;j++){
@@ -181,13 +209,12 @@ void main(){
         float wet=1.-sat(dryness(here+sun.xz*lowCell*.8));
         vec4 g=glowAt(patchesAt(here+sun.xz*near),h+up);
         float front=tau+g.x*wet,back=glowAt(patches,h).w*(1.-dry);
-        float hh=lowBase+h*lowThick,ms=(r*dot(zenith,sun)+s*c)/(R0+hh);
-        vec3 E=sunlight(hh,ms)*shade;
         vec3 src=E*sunInside(front,back,c);
         // Skylight seeps down and light from the sea seeps up; near its skin a cloud is open to both.
         float roof=g.y*(1.-dry),ground=g.z*(1.-dry),open=.45*(1.-deep)*(1.-deep);
         float sky=mix((ground+SKIN)/(roof+ground+2.*SKIN),.62,open)*exp(-.012*roof);
         src+=(above*sky+below*(1.-sky))*(1.-.30*sat(k*.02)*exp(-3.*deep));
+#endif
         float keep=exp(-k*dt);
         vec3 add=src*(1.-keep);
         light+=left*(add*reach(air,s)+(1.-keep)*airlight(air,s));
@@ -200,7 +227,7 @@ void main(){
   float cloudAt=weight>1e-4?where/weight:min(a>0.?a:far,120.);
   // Air in shade scatters less. Walk the ray and take away what the clouds hold back.
   vec3 lost=vec3(0.);
-  if(lowCover>0.||sheetDepth>0.){
+  if(shafts>0.&&(lowCover>0.||sheetDepth>0.)){
     float top=max(lowCover>0.?lowBase+.5*lowThick:0.,sheetDepth>0.?sheetHeight:0.);
     float end=eye<top?min(far,leave(r,mu,R0+top)):0.;
     end=min(end,REACH);
@@ -209,7 +236,11 @@ void main(){
       float x1=(float(i)+1.)/18.,t1=end*x1*x1,x=(float(i)+ign)/18.,t=end*x*x;
       vec3 now=airlight(air,t1);
       vec3 p=vec3(0.,r,0.)+d*t;
-      float seen=t>cloudAt?left:1.;
+      // A separate layer carries premultiplied radiance. Air in the
+      // unobstructed background belongs to the host. Subtracting its
+      // shadow here would darken even transparent cloud edges.
+      float front=sat((sqrt(cloudAt/max(end,1.e-6))-x1)*18.+1.);
+      float seen=separate>.5&&dome<.5?front*(1.-left):(t>cloudAt?left:1.);
       lost+=seen*max(now-before,0.)*(1.-lit(p,climb(eye,mu,t),.25+t*.01));
       before=now;
     }

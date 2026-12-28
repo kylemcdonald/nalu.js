@@ -99,6 +99,27 @@ Enable the two overhead textures with a positive `scene.sim.deckSpan` in km and 
 
 An optional `scene.cloudMoisture = { texture, span, revision }` controls local coverage, shadows and the overhead view. Supply a normalized 2D texture on this context, with the origin at its centre, U increasing along +X and V along +Z. The square spans `span` km. Red 128/255 is neutral. Darker areas erode clouds and brighter areas retain more of each cell. Increment `revision` after an in-place change. With a cloud epoch, the guide moves with the wind from that time. Set `scene.sim.lowStreets = 1` to vary patch orientations and bend bands of dry air.
 
+### Supplying a cumulus field
+
+Pass `{ cumulus: { glsl, uniforms } }` as the second argument to `createOcean` to replace the low cloud model for that instance. The default renderer has no extra downloads. A custom field skips allocation and generation of the built-in billows, model, distance and lighting volumes. The camera, reflection dome, shadow map and overhead projection all call the same GLSL ES 3.00 code.
+
+Provide GLSL without a version directive. This example fills the eastern half of the sky and uses isotropic illumination.
+
+```glsl
+vec2 cumulusSample(vec2 at, float h, float foot) {
+  float x = cloudFrame(at).x;
+  return vec2(step(0., x), max(0., -x));
+}
+vec3 cumulusLight(vec3 d, float rho, vec3 E, vec3 above, vec3 below) {
+  return E / (4. * PI) + .5 * (above + below);
+}
+```
+
+- `at` is the horizontal displacement from the eye in km. `cloudFrame(at)` gives a position relative to the moving map. `h` runs from 0 at `lowBase` to 1 at `lowBase + lowThick`. `foot` is the filter width in km. Return density multiplied by the desired extinction relative to `lowDense`, and a lower bound in km on the distance to the nearest cloud. Use zero distance when uncertain. The optional `dryness(at)` helper includes the moisture guide.
+- The march calls `cumulusLight` immediately after an occupied sample. It receives the unit view ray, density, direct sunlight and the diffuse radiances above and below. Return linear BT.709 source radiance in kcd/m². The march integrates extinction and aerial perspective. Enclose lighting-only code in `#ifdef MARCH` to omit it from the other passes.
+- Declare custom uniforms in the GLSL and supply their values by name in `uniforms`. For 2D and 3D samplers use `{ t: texture }`. The caller retains ownership of those textures. Choose unique names to avoid collisions with built-in uniforms.
+- With separate layers, `scene.cloudSteps` controls the density of ray samples (default 108). Set `scene.sim.cloudEpoch` for a field whose geometry is fixed in the wind frame. nalu can then translate its shadow map between frames. Increment the moisture revision if the field changes.
+
 To exercise the optional WebGL test, start the demo and run `npm test` with `NALU_BROWSER_URL` set to the demo root. It uses Playwright with Chromium. Set `PLAYWRIGHT_PATH` to an installed module entry point if needed.
 
 ### How a frame is drawn

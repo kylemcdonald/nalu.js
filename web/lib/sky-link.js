@@ -6,8 +6,8 @@ import { northOf } from './sky-place.js'
 
 const rad = Math.PI / 180
 
-export async function linkSky(gl, gpu) {
-  const sky = await createSky(gl, gpu)
+export async function linkSky(gl, gpu, cumulus) {
+  const sky = await createSky(gl, gpu, { cumulus })
   const first = new Map() // how bright each sky is before anything about it is changed
   function meter() {
     const v = sky.read(sky.light).map((x) => x / sky.boost)
@@ -57,7 +57,7 @@ export async function linkSky(gl, gpu) {
         // Through a long lens, draw distant clouds at full size with more
         // steps, or the thin band flickers as the camera turns.
         ...(p.separateClouds
-          ? { scale: p.cloudScale ?? .65, steps: 108 }
+          ? { scale: p.cloudScale ?? .65, steps: p.cloudSteps ?? 108 }
           : view.focal > 1100 ? { scale: 1, steps: 150 } : { scale: 0.5, steps: lines > 900 ? 90 : lines > 640 ? 76 : 62 }), settle, stage,
       })
     // The aerial composite applies the volume after the terrain. A fixed
