@@ -119,6 +119,11 @@ vec3 optical(vec3 v,vec3 n,vec2 variance,vec3 body,out float mirrored){ // varia
     // The long lens resolves a narrow golden strip at 3 degrees.
     if(e<.12)tint=e<.054?mix(vec3(1.),lowTint,e/.054):mix(lowTint,vec3(lowGain),(e-.054)/.066);
     vec3 incident=tint*skyLight(az(r),e,blur);
+#ifdef WATER_ENVIRONMENT
+    // Occlude only the part of the sky seen in this particular facet.
+    // The same Fresnel weight and unresolved slope distribution apply.
+    incident=environmentLight(view+vec3(boat.x,height,boat.y),r,spread,incident);
+#endif
     sky0+=weight*F*incident;
     sum+=weight*(F*incident+(1.-F)*body);
     total+=weight;
@@ -425,7 +430,9 @@ void shade(){
     fineBand*=vec4(vec2(amp),vec2(amp*amp));
   }
   vec2 slope=turn(-.274)*(A.xy+rot*B.xy+longRot*C.xy+fineBand.xy)+crossSlope;
+#ifndef WATER_ENVIRONMENT
   if(boatEnabled)slope+=wakeSurface(view.xz+boat,footprint).yz;
+#endif
   vec3 n=normalize(vec3(slope.x,1,slope.y));
   float nv=max(0.,-dot(v,n));
   vec3 r=reflect(v,n);
@@ -448,12 +455,14 @@ void shade(){
   // Sub-grid bubbles belong to the material. Keep them out of the
   // geometric slope readback and light the wake with their own normal.
   Froth froth=clearWater;
+#ifndef WATER_ENVIRONMENT
   if(boatEnabled){
     froth=aeration(view.xz+boat,turn(swellAngle)*swellPos,footprint);
     slope+=froth.slope;
     n=normalize(vec3(slope.x,1.,slope.y));
     r=reflect(v,n);
   }
+#endif
   float roughAir=wakeTurbulence*(.65*froth.air+.35*froth.cover);
   // For resolved waves, integrate the local linearized normal over
   // the footprint. For smaller waves the filtered second moments retain
@@ -508,17 +517,25 @@ void shade(){
   // Backscatter from entrained air passes through the same refracting
   // interface as the body of the sea, under the reflected sky.
   vec3 body=bodyLight()*bodyShade;
+  float visible=waveSun();
+#ifdef WATER_ENVIRONMENT
+  // Apply the scene shadow before the lens spreads bright sun glints.
+  float sunAccess=environmentSun(view+vec3(boat.x,height,boat.y));
+  visible*=sunAccess;
+  body*=mix(.38,1.,sunAccess);
+#endif
   if(froth.air>0.)body=mix(body,bubbleLight()*vec3(.063,.183,.176),froth.air);
   float mirrored;
   vec3 lit=optical(v,n,spread,body,mirrored);
   float sunSpot=0.;
-  float visible=waveSun();
   if(sunNow().g>0.){
     // Occlusion narrows the distribution of facets that can reflect
     // the sun once the wind sea is smaller than a pixel.
     lit+=visible*sunlit(v,n,variance*(1.-.53*(1.-drawn)));
   }
+#ifndef WATER_ENVIRONMENT
   if(boatEnabled)lit=churn(lit,view+vec3(boat.x,height,boat.y),froth,n,r);
+#endif
   if(sunNow().g>0.)sunSpot=max(0.,dot(lit,LUMA)-1.);
   float thick=1.-exp(-range*.0016*fogReach);
   // The horizon shows what air scatters for each angle from the sun. A ray

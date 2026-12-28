@@ -104,6 +104,21 @@ Enable the two overhead textures with a positive `scene.sim.deckSpan` in km and 
 
 An optional `scene.cloudMoisture = { texture, span, revision }` controls local coverage, shadows and the overhead view. Supply a normalized 2D texture on this context, with the origin at its centre, U increasing along +X and V along +Z. The square spans `span` km. Red 128/255 is neutral. Darker areas erode clouds and brighter areas retain more of each cell. Increment `revision` after an in-place change. With a cloud epoch, the guide moves with the wind from that time. Set `scene.sim.lowStreets = 1` to vary patch orientations and bend bands of dry air.
 
+### Reflecting scene geometry
+
+For an open sea, pass `{ waterEnvironment: glsl }` to `createOcean` and supply any uniforms in `render(t, scene, { environment: uniforms })`. The optional GLSL ES 3.00 source defines two functions. These defaults leave the sea unchanged.
+
+```glsl
+float environmentSun(vec3 point) { return 1.; }
+vec3 environmentLight(vec3 point, vec3 reflected, vec2 spread, vec3 sky) { return sky; }
+```
+
+`point` is the visible wave position in metres, in the same axes as `scene.camera.pos` with Y up. Return direct sun visibility from 0 to 1. This multiplies the light arriving through clouds before glint and bloom. Shaded water retains ambient light.
+
+`environmentLight` returns linear incident radiance along the reflected direction for each wave facet. Replace the covered part of `sky` with scene radiance. Use `decode(rgb)` for colours in the scene's camera response. The renderer applies Fresnel weighting and integrates over unresolved slopes. `spread` holds their standard deviations along and across the view. Use explicit texture LOD in this function, which can run several times per pixel.
+
+Supply textures on the same WebGL context. The hook uses the texture units normally reserved for hulls and wakes, so it cannot be combined with either boat. Two extra 2D samplers fit within the WebGL 2 minimum. Depth comparisons use a `highp sampler2DShadow` and a depth texture configured for comparison.
+
 ### Supplying a cumulus field
 
 Pass `{ cumulus: { glsl, uniforms } }` as the second argument to `createOcean` to replace the low cloud model for that instance. The default renderer has no extra downloads. A custom field skips allocation and generation of the built-in billows, model, distance and lighting volumes. The camera, reflection dome, shadow map and overhead projection all call the same GLSL ES 3.00 code.

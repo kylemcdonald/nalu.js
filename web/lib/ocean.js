@@ -15,7 +15,7 @@ void main(){
   gl_Position=vec4(uv*2.-1.,0.,1.);
 }`
 // The canvas belongs to this instance. No UI, clock or event listeners are installed.
-export async function createOcean(canvas, { inspect = false, geometry = false, cumulus } = {}) {
+export async function createOcean(canvas, { inspect = false, geometry = false, cumulus, waterEnvironment } = {}) {
   if (inspect && geometry) throw new TypeError('Choose either inspection or geometry output')
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: false })
   if (!gl || !(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')))
@@ -24,14 +24,14 @@ export async function createOcean(canvas, { inspect = false, geometry = false, c
     )
   const gpu = resources(gl)
   try {
-    return await initialize(canvas, gl, gpu, inspect, geometry, cumulus)
+    return await initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvironment)
   } catch (error) {
     gpu.dispose()
     throw error
   }
 }
 
-async function initialize(canvas, gl, gpu, inspect, geometry, cumulus) {
+async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvironment) {
   const names = [
     'common',
     'evolve',
@@ -85,6 +85,9 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus) {
   src.far = full.replace('0.,1.);', '1.,1.);')
   src.common += '\n' + src.wake
   src.water = src.froth + src.water
+  // Optional scene geometry replaces hull lighting on the open sea. Its
+  // lookups can use the sampler slots otherwise occupied by the boat.
+  if (waterEnvironment) src.water = '#define WATER_ENVIRONMENT\n' + waterEnvironment + '\n' + src.water
   src.packets = src.emission + src.packets
   src.spray = src.emission + src.spray
   src.sea = src.skiff + src.sea
@@ -257,6 +260,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus) {
           gl.bindTexture(gl.TEXTURE_2D_ARRAY, v)
           gl.uniform1i(loc, unit++)
           break
+        case gl.SAMPLER_2D_SHADOW:
         case gl.SAMPLER_2D:
         case gl.UNSIGNED_INT_SAMPLER_2D:
           gl.activeTexture(gl.TEXTURE0 + unit)
@@ -539,7 +543,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus) {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, data.length / (4 * N), gl.RGBA, gl.FLOAT, data)
     slot.key = key
   }
-  function frame(t, id, p, dest, blur, stage) {
+  function frame(t, id, p, dest, blur, stage, environment) {
     stage?.('Preparation')
     params = resolve(t, id, p)
     loadSeed(primary, p)
@@ -654,6 +658,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus) {
     // Only one of these layers is used in the water shader at a time.
     // Reuse the texture unit to stay within WebGL 2's 16-sampler limit.
     draw(water, view, {
+      ...environment,
       triangles: triangles.tex, corners: corners.tex,
       waterLayer: params.transmission ?? params.simLow ?? params.simLight,
     })
@@ -732,13 +737,15 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus) {
       }),
     }
   }
-  function render(t, p, { width = canvas.width, height = canvas.height, stage, target: output = null } = {}) {
+  function render(t, p, { width = canvas.width, height = canvas.height, stage, target: output = null, environment } = {}) {
     if (gpu.disposed) throw Error('Ocean disposed')
     if (!Number.isFinite(t)) throw new TypeError('Expected time in seconds')
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1)
       throw new RangeError('Expected positive integer drawing dimensions')
     const id = p.name
     if (!Object.hasOwn(presets, id)) throw new TypeError('Expected a scene from createScene()')
+    if (waterEnvironment && (p.capeDory || p.motorBoat))
+      throw new TypeError('The custom water environment requires an open sea without a boat')
     const w = width, h = height
     p = waterState(p)
     if (p.debugView > 0) p = { ...p, blur: 0, aperture: 0 }
@@ -751,9 +758,9 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus) {
     const dt = (p.blur ?? 0) / (p.capeDory || p.motorBoat ? 120 : 96)
     if (dt > 0) {
       prior ??= target(w, h, [map(w, h)])
-      frame(t - dt, id, p, prior, 0, stage)
+      frame(t - dt, id, p, prior, 0, stage, environment)
     }
-    return frame(t + dt, id, p, output && { fb: output.fb, w, h }, dt > 0 ? 0.5 : 0, stage)
+    return frame(t + dt, id, p, output && { fb: output.fb, w, h }, dt > 0 ? 0.5 : 0, stage, environment)
   }
   const meter = target(1, 1, [map(1, 1, gl.RGBA8)])
   function focusAt(x, y) {
