@@ -85,6 +85,8 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     spread: ['SPREAD', common + cloud + src.grow],
     glow: ['GLOW', common + cloud + src.grow],
     shadow: ['SHADOW', common + cloud + view + rays],
+    transmission: ['TRANSMISSION', common + cloud + view + rays],
+    penumbra: ['PENUMBRA', common + cloud + src.march],
     deck: ['DECK', common + cloud + rays],
     march: ['MARCH', common + shade + view + rays],
     resolve: ['RESOLVE', common + cloud + view + src.march],
@@ -286,6 +288,8 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
   const flowMap = texture(512, 512, { wrap: gl.REPEAT })
   const iceMap = texture(2048, 2048, { mip: true, wrap: gl.REPEAT })
   const shadowMap = texture(768, 768, { mip: true, format: gl.R16F })
+  const surfaceSpan = 40
+  let directMap, filtered, transmission
   let deck, projection, deckKey, lastMoisture, deckTime
   const light = texture(3, 1)
   const maps = { milkyWay: texture(1, 1, { format: gl.R8 }) }
@@ -548,8 +552,9 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     const stage = options.stage
     prepare(p, u, stage)
     const key = JSON.stringify([p, u.separate, span, revision]),
+      changed = key !== sceneKey || moisture !== lastMoisture,
       jump = Math.abs(t - pastTime) > 120 || t < pastTime - 0.5,
-      fresh = key !== sceneKey || jump || moisture !== lastMoisture
+      fresh = changed || jump
     // A new setting keeps some history, so a slider can be dragged without grain.
     if (jump || settle > 1 || boost !== wasBoost) count = 0
     else if (fresh) count = Math.min(count, 5)
@@ -588,22 +593,35 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     lastMoisture = moisture
     // A fixed custom field can translate its sun map exactly like the deck.
     // Recentring on the eye every few frames resamples fine shadows against
-    // a different grid. Snap the map origin to whole groups of 192 texels.
+    // a different grid. Snap to 10 km, 48 air texels and 512 sea texels.
     const fixed = cumulus && u.separate && p.cloudEpoch != null
-    const centre = fixed ? u.lowWind.map((v, i) => 40 * Math.round((spot[i] - v * (t - mapTime)) / 40)) : spot
+    const centre = fixed ? u.lowWind.map((v, i) => 10 * Math.round((spot[i] - v * (t - mapTime)) / 10)) : spot.slice(0, 2)
     const moved = Math.hypot(centre[0] - shadowSpot[0], centre[1] - shadowSpot[1]) > 1
-    if (cloudy && (fresh || moved || shadowAt === undefined || (!fixed && (settle > 1 || Math.abs(t - shadowAt) > 0.4)))) {
+    if (cloudy && (changed || moved || shadowAt === undefined || (!fixed && (settle > 1 || Math.abs(t - shadowAt) > 0.4)))) {
       stage?.('Cloud volume')
-      draw('shadow', [shadowMap], fixed ? {
+      const field = fixed ? {
         ...uniforms(p, mapTime, { ...camera, x: centre[0] * 1000, z: centre[1] * 1000 }),
         moistureFrame: [u.moistureFrame[0], 0],
-      } : {})
+      } : {}
+      draw('shadow', [shadowMap], field)
       mipmap(shadowMap)
+      if (u.separate) {
+        const size = fixed ? 2048 : 1024
+        if (directMap?.w !== size) {
+          free(directMap, filtered)
+          directMap = texture(size, size, { format: gl.R8 })
+          filtered = texture(size, size, { format: gl.R8, mip: true })
+        }
+        draw('transmission', [directMap], { ...field, surfaceCentre: centre, surfaceSpan })
+        draw('penumbra', [filtered], { directMap, surfaceSpan })
+        mipmap(filtered)
+      }
       shadowAt = fixed ? mapTime : t
       shadowSpot = centre
     }
     if (cloudy) shared.shadowDrift = u.lowWind.map((v, i) => v * (t - shadowAt) - spot[i] + shadowSpot[i])
     if (cloudy) shadowOrigin = shared.shadowDrift.map((d, i) => d + spot[i])
+    transmission = cloudy && u.separate ? filtered : null
     // The dome: all of it after a change, otherwise a sixteenth per frame.
     stage?.('Sky dome')
     const whole = fresh || renewed || settle > 1 || (u.separate && travel > .15),
@@ -694,6 +712,8 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     get deckTime() { return deckKey && deckTime },
     get projection() { return deckKey && projection },
     get shadowOrigin() { return shadowOrigin },
+    get transmission() { return transmission },
+    surfaceSpan,
     // A still picture improves for a moment after a change.
     get settling() { return growing !== null || (nightAsked && !nightHere) || (moving && count < 24) },
   }

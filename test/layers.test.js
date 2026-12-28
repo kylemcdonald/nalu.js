@@ -111,9 +111,33 @@ test('offscreen layers project the volume and respond to weather edits', { skip:
       const west = custom.render(15, scene, { target, width: 256, height: 256 })
       const open = Array.from(pixels(west.clouds, 0, 128, 128, 1, true))
       const drift = west.shadowOrigin[0] - frame.shadowOrigin[0]
+      // Face west at 500 m. The ray from the eye to the sun meets the
+      // 840 m cloud base 1.23 km west, while the ray reflected from
+      // the water reaches it 4.83 km west. Move along that baseline
+      // so first neither, then one, then both rays meet the half deck.
+      Object.assign(scene.sim, {
+        sunAzimuth: -90, sunElevation: 15.5, lowBase: .84, lowThick: .28,
+        exposure: -3.9, response: 4, ice: false, sheet: false,
+      })
+      Object.assign(scene, { simHeading: -90, focal: 540, glint: .68, fogReach: 0, seek: true })
+      const glitter = (east) => {
+        scene.camera = { pos: [0, -east], height: 500, pitch: 0, yaw: 0 }
+        const f = custom.render(5, scene, { target, width: 256, height: 256 })
+        const through = pixels(f.clouds, 0, 128, 199, 1, true)[3]
+        const mapX = east / 1000 - .5 / Math.tan(15.5 * Math.PI / 180)
+        const x = Math.floor(2048 * (.5 + (mapX - f.shadowOrigin[0]) / f.surfaceSpan))
+        const sunlight = pixels(f.transmission, 0, x, 1024, 1)[0]
+        const patch = new Uint8Array(12 * 12 * 4)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target.fb)
+        gl.readPixels(122, 51, 12, 12, gl.RGBA, gl.UNSIGNED_BYTE, patch)
+        let brightness = 0
+        for (let i = 1; i < patch.length; i += 4) brightness += patch[i] / 144
+        return { through, sunlight, brightness }
+      }
+      const reflections = [1000, 4000, 8000].map(glitter)
       custom.dispose()
       return {
-        red, columns, open, drift,
+        red, columns, open, drift, reflections,
         posted, maxError, count, before, dry, wet, dimensions, clear, color: Array.from(color),
         stale: !!(empty.deck || empty.projection || normal.clouds),
         error: gl.getError(), retained: gl.isFramebuffer(target.fb) && gl.isTexture(guide),
@@ -124,6 +148,10 @@ test('offscreen layers project the volume and respond to weather edits', { skip:
     assert(result.red[0] > 50 && result.red[1] < 5 && result.red[3] < .01)
     assert.deepEqual(result.open, [0, 0, 0, 1])
     assert(Math.abs(result.drift - .1) < 1e-5)
+    const [sun, hidden, shade] = result.reflections
+    assert(sun.through > .99 && hidden.through < .01 && shade.through < .01, JSON.stringify(result.reflections))
+    assert.deepEqual(result.reflections.map(r => r.sunlight), [255, 255, 0])
+    assert(hidden.brightness > .9 * sun.brightness && hidden.brightness > shade.brightness + 40, JSON.stringify(result.reflections))
     assert.equal(result.posted, true)
     assert.equal(result.stale, false)
     assert.equal(result.retained, true)

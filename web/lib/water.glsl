@@ -57,8 +57,19 @@ layout(location=1) out vec4 relief;
 #endif
 uniform vec3 simBody; // the water body was measured under this much light
 uniform vec3 lowTint;
-uniform sampler2D simLow;
+uniform sampler2D waterLayer;
+uniform vec2 shadowOrigin;
+uniform float surfaceSpan;
 uniform bool aboveClouds;
+// Aerial mode composites the visible clouds later. Here the layer is
+// sunlight arriving at the sea, registered to the moving weather frame.
+float waveSun(){
+  if(surfaceSpan<=0.)return 1.;
+  vec2 at=turn(simTurn)*(view.xz+boat)*.001;
+  vec2 st=(at-shadowOrigin)/surfaceSpan+.5;
+  float visible=texture(waterLayer,st).r;
+  return mix(visible,1.,smoothstep(.25,.37,length(view.xz)*.001/surfaceSpan));
+}
 vec3 bodyLight(){return bodyColor*clamp(simCamera(seaLight())*simBody,0.,8.);}
 float bodyShade=1.; // light that enters this face of a wave, against a level sea
 vec3 optical(vec3 v,vec3 n,vec2 variance,vec3 body,out float mirrored){ // variance along the line of sight, and across
@@ -501,10 +512,11 @@ void shade(){
   float mirrored;
   vec3 lit=optical(v,n,spread,body,mirrored);
   float sunSpot=0.;
+  float visible=waveSun();
   if(sunNow().g>0.){
     // Occlusion narrows the distribution of facets that can reflect
     // the sun once the wind sea is smaller than a pixel.
-    lit+=sunlit(v,n,variance*(1.-.53*(1.-drawn)));
+    lit+=visible*sunlit(v,n,variance*(1.-.53*(1.-drawn)));
   }
   if(boatEnabled)lit=churn(lit,view+vec3(boat.x,height,boat.y),froth,n,r);
   if(sunNow().g>0.)sunSpot=max(0.,dot(lit,LUMA)-1.);
@@ -520,7 +532,7 @@ void shade(){
     if(right<1.)air+=(1.-right)*skyLight(sunX-turned,.012,4.);
   }else air=skyLight(az(v),.012,4.);
   lit=mix(lit,air,thick);
-  if(aboveClouds){vec4 low=textureLod(simLow,gl_FragCoord.xy/size,0.);lit=lit*low.a+simCamera(low.rgb);}
+  if(aboveClouds){vec4 low=textureLod(waterLayer,gl_FragCoord.xy/size,0.);lit=lit*low.a+simCamera(low.rgb);}
   vec3 col=255.*encode(lit);
   if(edge<1.)col=mix(255.*sky(a,0.,0.),col,edge);
   frag=vec4(max(col/255.,vec3(0)),min(SPOT,sunSpot));

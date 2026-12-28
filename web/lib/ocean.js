@@ -651,7 +651,12 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus) {
       stage?.('Water surface')
     }
     gl.disable(gl.DEPTH_TEST)
-    draw(water, view, { triangles: triangles.tex, corners: corners.tex })
+    // Only one of these layers is used in the water shader at a time.
+    // Reuse the texture unit to stay within WebGL 2's 16-sampler limit.
+    draw(water, view, {
+      triangles: triangles.tex, corners: corners.tex,
+      waterLayer: params.transmission ?? params.simLow ?? params.simLight,
+    })
     if (inspect && !p.throughLens) {
       // Display the water shader's own RGB, before the photographic lens pass.
       draw(copyWater, null, { source: scene.tex })
@@ -720,6 +725,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus) {
       settling: skyLink.settling,
       ...(p.separateClouds && {
         clouds: params.simLow, shadow: params.simShadow, shadowOrigin: params.shadowOrigin,
+        transmission: params.transmission, surfaceSpan: params.surfaceSpan,
         air: params.simScene, deck: params.simDeck, projection: params.simProjection, deckTime: params.deckTime,
         ice: params.simIce,
         response: [params.simR, params.simG, params.simB],

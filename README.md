@@ -86,12 +86,17 @@ Set `scene.separateClouds = true` to use fixed exposure and composite clouds aft
 | --- | --- |
 | `air`, `response` | Clear sky radiance and the three rows of the camera colour matrix. |
 | `clouds` | Premultiplied linear radiance in RGB, remaining **transmission** in A. Composite as `clouds.rgb + clouds.a * background` before the lens response. |
-| `shadow`, `shadowOrigin` | Sunward optical depth at the cloud base over 160 km, centred at the returned [x, z] in km. |
+| `shadow`, `shadowOrigin` | Sunward optical depth at the cloud base over 160 km, centred at the returned [x, z] in km. Used for light shafts in the air. |
+| `transmission`, `surfaceSpan` | Direct sunlight reaching sea level through cumulus. Red runs from 0 in shade to 1 in full sun. Covers a 40 km square centred at `shadowOrigin`. The span is zero when this pass is inactive. |
 | `ice` | Wind-aligned ice texture for a separate high layer. |
 | `deck` | Optional 2048² overhead view. RGBA stores the opacity in each quarter of the low cloud layer from bottom to top. |
 | `projection` | Overhead opacity in R and opacity times relative visible height in G. Both mip chains are filtered after integrating each column. |
 
 The separate cloud pass anchors nearby samples to the moving cloud field. It skips empty cells in whole steps so a small camera move preserves the sampling pattern along a ray. When looking up through the low layer, put any higher clouds in the background before applying the low cloud transmission. Reverse the order when looking down from above both layers.
+
+In separate mode, each wave takes its direct solar reflection from the sunlight reaching that point on the sea. The camera can be in shade while the reflection is bright. For other surfaces near sea level, sample `transmission` at `(pointXZ - shadowOrigin) / surfaceSpan + 0.5` using kilometres in the sky frame. The water fades this local test out between 10 and 14.8 km from the camera. Keep the direct reflection separate from any additional diffuse shading.
+
+The GPU traces from sea level toward the sun through the same low clouds used by the view. It averages transmission over the projected sun disc before building the mip chain. A custom field fixed to a cloud epoch uses a 2048² map that translates with the wind. The map is rebuilt on a field or lighting change and when the view moves into a new 10 km cell. Evolving fields use 1024² and refresh with the low cloud shadows.
 
 The sky pass defaults to a maximum of 1080 lines. For an offline render at the full target resolution, set `scene.skyLines` to the output height and `scene.cloudScale` to 1. This increases GPU time and memory use.
 
