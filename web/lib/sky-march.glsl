@@ -201,13 +201,18 @@ void main(){
 #else
         float deep=inside;
         // The nearest stretch toward the sun with every detail, the rest from the voxels.
-        float near=min(.09*lowCell,.35*lowThick),up=near*sun.y/lowThick,tau=0.;
-        for(int j=0;j<2;j++){
-          float x=j==0?.18:.62,w=j==0?.36:.64;
-          tau+=w*near*lowDense*lowDensity(here+sun.xz*near*x,h+up*x,foot+near*.10,dry);
-        }
+        float near=min(.09*lowCell,.35*lowThick),up=near*sun.y/lowThick,tau=near*k;
         float wet=1.-sat(dryness(here+sun.xz*lowCell*.8));
-        vec4 g=glowAt(patchesAt(here+sun.xz*near),h+up);
+        vec4 g=glowAt(nudged(patches,sun.xz*near),h+up);
+        // Deep in shade, or behind nearly opaque cloud, the detail would not be seen.
+        if(g.x*wet<14.&&left>.06){
+          tau=0.;
+          for(int j=0;j<2;j++){
+            float x=j==0?.18:.62,w=j==0?.36:.64;
+            vec2 by=sun.xz*near*x;
+            tau+=w*near*lowDense*sampleDensity(nudged(patches,by),here+by,h+up*x,foot+near*.10,dry);
+          }
+        }
         float front=tau+g.x*wet,back=glowAt(patches,h).w*(1.-dry);
         vec3 src=E*sunInside(front,back,c);
         // Skylight seeps down and light from the sea seeps up; near its skin a cloud is open to both.

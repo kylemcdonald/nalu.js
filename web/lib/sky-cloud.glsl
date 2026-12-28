@@ -92,7 +92,7 @@ vec2 cloudFrame(vec2 at){
 // out in patches, each with the tile moved somewhere else. Where patches meet, both wear
 // thin and whatever is left of either shows, so there is no seam. This only removes cloud
 // from each copy, which keeps the distances safe.
-struct Patches{vec2 at[3];vec3 worn;};
+struct Patches{vec2 at[3];vec3 worn,angle;}; // angle: how far each patch is turned
 Patches patchesAt(vec2 at){
   vec2 q=(at-lowShift-lowWind*clock)/(CELLS*lowCell);
   Patches P;
@@ -107,10 +107,18 @@ Patches patchesAt(vec2 at){
     vec2 move=fract(sin(vec2(dot(c[i],vec2(127.1,311.7)),dot(c[i],vec2(269.5,183.3))))*43758.5453);
     // A translation alone repeats the same groups at the same bearing.
     // Rigid rotations preserve the precomputed distances to the cloud.
-    float angle=6.2831853*fract(move.x+move.y);
-    P.at[i]=length(middle)<.9?q:(lowStreets>0.?turn(angle)*(q-middle):q)+move;
+    bool home=length(middle)<.9;
+    P.angle[i]=home?0.:6.2831853*fract(move.x+move.y);
+    P.at[i]=home?q:(lowStreets>0.?turn(P.angle[i])*(q-middle):q)+move;
   }
   P.worn=clamp((max(w.x,max(w.y,w.z))-w)*3.2,0.,1.);
+  return P;
+}
+// The same patches a short way on, in km. Within a small part of a cell their wear
+// barely changes, so they only have to move.
+Patches nudged(Patches P,vec2 by){
+  by/=CELLS*lowCell;
+  for(int i=0;i<3;i++)P.at[i]+=lowStreets>0.?turn(P.angle[i])*by:by;
   return P;
 }
 // The model at a point: how deep in cloud, and wisp or billow.
@@ -209,9 +217,6 @@ float sampleDensity(Patches patches,vec2 at,float h,float foot,float dry){
   float n=lowFray*mix(web*.80,swell*.95,sat(m.y-lowWisp));
   float x=erode(m.x,min(n,.96));
   return (1.-exp(-mix(16.,3.,sat(lowSoft))*x))*thicker(h);
-}
-float lowDensity(vec2 at,float h,float foot,float dry){
-  return sampleDensity(patchesAt(at),at,h,foot,dry);
 }
 #ifdef USE_SHADOW
 // Optical depth of the low clouds along sunbeams, stored where each beam leaves the cloud base.
