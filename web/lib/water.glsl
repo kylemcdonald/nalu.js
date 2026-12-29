@@ -397,17 +397,21 @@ void shade(){
   // the ray. Take samples at real ranges, spaced geometrically so each
   // covers a similar fraction of the apparent depth of the water.
   float skipped=leap*size.y/(1080.*integration*max(peak,.5));
-  float faces=.57*smoothstep(.035,.56,skipped)*(1.-smoothstep(8.,25.,height));
+  // A pixel of a long lens spans fewer waves, so they show from higher up.
+  float faces=.57*smoothstep(.035,.56,skipped)*(1.-smoothstep(8.,25.,height*min(1.,700./focal)));
   faces*=mix(.2,1.,smoothstep(.61,1.24,peak));
   if(faces>0.){
     vec2 ahead=normalize(v.xz);
     // At greater altitude or magnification a strip can project onto
     // many rows. Blend fixed range grids so lifting the camera never
     // drags a wave across the water.
-    float finer=smoothstep(1270.,4150.,eyeOver()*focal);
+    // Each grid is 3.27 times finer than the last, so a strip stays about
+    // a pixel tall through a long lens.
+    float magnified=eyeOver()*focal,level=max(0.,floor(log2(magnified/1270.)/1.7083));
+    float start=1270.*exp2(1.7083*level),finer=smoothstep(start,3.2677*start,magnified);
     vec2 face=vec2(0.);
-    if(finer<1.)face+=sqrt(1.-finer)*fronts(ahead,depth,integration,78.,29.);
-    if(finer>0.)face+=sqrt(finer)*fronts(ahead,depth,integration,216.,46.);
+    if(finer<1.)face+=sqrt(1.-finer)*fronts(ahead,depth,integration,78.*exp2(1.4695*level),29.*exp2(.6656*level));
+    if(finer>0.)face+=sqrt(finer)*fronts(ahead,depth,integration,216.*exp2(1.4695*level),46.*exp2(.6656*level));
     float projected=depth*focal/540.;
     face*=smoothstep(.0,.022,projected)*(1.-.68*smoothstep(.005,.019,B.z+B.w));
     vec2 old=basis*A.xy;
