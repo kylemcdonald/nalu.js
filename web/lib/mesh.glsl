@@ -7,6 +7,49 @@ uniform float lowest;    // how far the deepest troughs lie below the mean sea
 // shades them, so a corner shared by six triangles is only worked out once.
 layout(location=0) out vec4 corner; // position from the eye, and the size of a mesh cell
 layout(location=1) out vec4 rest;   // where that point of the sea rests, for the wind waves and the swell
+layout(location=2) out vec4 behind; // light in the water behind it, against a level sea: see lightBehind
+uniform sampler2D chart;
+// Light reaches the eye from all along the bent line of sight into the water. Add it up in
+// two kinds of water, as if it were scattered once: from the sun (x, y) and from the whole sky
+// (z, w). The result is the logarithm against the same view of a level sea, 0 where there is no wave.
+// Here the sun comes in where the chart says, so a wave lights up from the far side.
+const vec2 MURKY=vec2(.06,.4); // what is lost per metre
+vec4 lightBehind(vec3 v){
+  float range=length(v),near=charted*(1.-smoothstep(.45*CHART,.9*CHART,range));
+  if(near<=0.)return vec4(0.);
+  v/=range;
+  vec2 at=v.xz*range;
+  vec4 here=textureLod(chart,chartPlace(at),0.);
+  vec3 n=normalize(vec3(-here.z,1.,-here.w)),s=waterSun(),up=vec3(0.,1.,0.);
+  v.y=min(v.y,-.01);
+  float facing=dot(n,v);
+  if(facing>-.05)n=normalize(n-v*(facing+.05));
+  vec3 w=refract(v,n,1./WATER),level=refract(v,up,1./WATER),down=-refract(-s,up,1./WATER);
+  float in_=s.y*enters(s.y)/down.y;
+  vec4 sum=vec4(0.),flat_=vec4(0.);
+  float t=0.,inside=1.;
+  for(int i=0;i<9;i++){
+    float dt=.14*exp2(.8*float(i)),mid=t+.5*dt;
+    t+=dt;
+    float deep=-level.y*mid;
+    flat_+=dt*vec4(in_*forward(dot(level,down))*exp(-MURKY*(mid+deep/down.y)),exp(-MURKY*(mid+1.2*deep)));
+    if(inside<=0.)continue;
+    vec3 q=vec3(at.x,here.x,at.y)+w*mid,u=down;
+    vec4 c=textureLod(chart,chartPlace(q.xz),0.);
+    deep=c.x-q.y;
+    inside*=sat(.5+3.*deep/dt); // the line of sight may leave the wave again: let it fade there
+    deep=max(deep,0.);
+    float way=deep/u.y;
+    for(int k=0;k<2;k++){
+      c=textureLod(chart,chartPlace(q.xz+u.xz*min(way,25.)),0.);
+      way=max(0.,c.x-q.y)/max(u.y,.2);
+      u=-refract(-s,normalize(vec3(-c.z,1.,-c.w)),1./WATER);
+    }
+    float sunny=c.y/max(.2,u.y);
+    sum+=inside*dt*vec4(sunny*forward(dot(w,u))*exp(-MURKY*(mid+way)),exp(-MURKY*(mid+1.2*deep)));
+  }
+  return near*log((sum+.004*flat_)/(1.004*flat_));
+}
 void main(){
   vec2 uv=floor(gl_FragCoord.xy)/vec2(grid);
   float x=(uv.x-.5)*540.*size.x/size.y*1.16;
@@ -64,4 +107,5 @@ void main(){
     v.y-=max(0.,local.y-shape.z+.075)*(1.-smoothstep(.06,.47,gap));
   }
   corner=vec4(v,lod);
+  behind=lightBehind(v);
 }

@@ -7,6 +7,7 @@ uniform ivec2 grid;
 vec3 view,facet;             // from the eye, and the normal of the triangle
 vec2 world,swellPos;
 float meshCell;
+vec4 behind;                 // light in the water behind it: see lightBehind in mesh.glsl
 vec4 restX,restY;            // change of world and swellPos to the next pixel across and up
 bool locate(){
   // A pixel beside the water continues its neighbour's triangle, so that derivatives in
@@ -42,6 +43,8 @@ bool locate(){
   restX=sx.x*rb+sx.y*rc;
   restY=sy.x*rb+sy.y*rc;
   facet=cross(ab,ac);
+  vec4 la=texelFetch(corners,ivec3(a,2),0),lb=texelFetch(corners,ivec3(b,2),0),lc=texelFetch(corners,ivec3(c,2),0);
+  behind=la+s.x*(lb-la)+s.y*(lc-la);
   return wet;
 }
 uniform float peak,wavelength,skim,clearance;
@@ -71,7 +74,22 @@ float waveSun(){
   return mix(visible,1.,smoothstep(.25,.37,length(view.xz)*.001/surfaceSpan));
 }
 vec3 bodyLight(){return bodyColor*clamp(simCamera(seaLight())*simBody,0.,8.);}
-float bodyShade=1.; // light that enters this face of a wave, against a level sea
+// The water body where waves change how much light comes out of it, and in which colour.
+// The measured colour is that of a level sea. From it follows how much each colour loses per
+// metre, if the water scatters light like a clear ocean.
+vec4 glowView(vec3 v,vec3 n){ // inside the water: where the eye looks, against the sun and down; the sun
+  vec3 s=waterSun(),w=refract(v,dot(n,v)<-.02?n:normalize(n-v*(dot(n,v)+.02)),1./WATER),down=-refract(-s,vec3(0.,1.,0.),1./WATER);
+  return vec4(dot(w,down),-w.y,down.y,dot(n,s));
+}
+vec3 bodyLight(vec3 v,vec3 n,float strength){
+  vec3 light=bodyLight();
+  if(strength<=0.)return light;
+  vec3 lost=clamp(.00056/max(bodyColor*simBody*PI,vec3(1e-6)),.02,2.);
+  vec3 bySun,bySky;
+  waterLight(behind,glowView(v,n),log(lost),bySun,bySky);
+  vec3 sunny=clamp(simSun()*max(sun().y,0.)/max(simCamera(seaLight()),vec3(1e-9)),0.,1.);
+  return light*mix(vec3(1.),sunny*bySun+(1.-sunny)*bySky,strength);
+}
 vec3 optical(vec3 v,vec3 n,vec2 variance,vec3 body,out float mirrored){ // variance along the line of sight, and across
   // Radiance of a patch of waves smaller than the pixel. The patch has a
   // mean slope and a Gaussian spread of slopes. Integrate over the spread
@@ -545,19 +563,9 @@ void shade(){
   // narrow water glint under a whitecap before the lens spreads it.
   spread+=.011*roughAir;
   variance+=.011*roughAir;
-  if(skim>0.&&sunH>0.){
-    // A face turned to the sun takes in more light than one turned away. Where the eye looks
-    // toward the sun through a crest, light comes out of it that went in behind.
-    vec3 s=sun();
-    float up=max(.12,s.y),direct=.55*smoothstep(.02,.3,s.y);
-    float lean=clamp(dot(n,s)/(n.y*up),0.,2.5);
-    float crest=smoothstep(-.05,.45,(view.y+height)/max(.25,peak*.25));
-    float through=crest*sq(sat(dot(normalize(vec3(v.x,-.15,v.z)),normalize(vec3(s.x,.15,s.z)))))*sat(length(slope)*2.5);
-    bodyShade=mix(1.,1.-direct+direct*lean+1.6*direct*through,skim*exp(-range/40.));
-  }
   // Backscatter from entrained air passes through the same refracting
   // interface as the body of the sea, under the reflected sky.
-  vec3 body=bodyLight()*bodyShade;
+  vec3 body=bodyLight(v,n,charted*(1.-smoothstep(.45*CHART,.9*CHART,range)));
   float visible=waveSun();
 #ifdef WATER_ENVIRONMENT
   // Apply the scene shadow before the lens spreads bright sun glints.

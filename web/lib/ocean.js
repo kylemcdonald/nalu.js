@@ -41,6 +41,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     'normal',
     'crest',
     'heave',
+    'chart',
+    'glow',
     'mesh',
     'sea',
     'skiff',
@@ -86,14 +88,15 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     'in vec2 uv; uniform sampler2D source; out vec4 frag; void main(){frag=texture(source,uv);}'
   src.far = full.replace('0.,1.);', '1.,1.);')
   src.common += '\n' + src.wake
-  src.water = src.froth + src.water
+  src.water = src.froth + src.chart + src.glow + src.water
   // Optional scene geometry replaces hull lighting on the open sea. Its
   // lookups can use the sampler slots otherwise occupied by the boat.
   if (waterEnvironment) src.water = '#define WATER_ENVIRONMENT\n' + waterEnvironment + '\n' + src.water
   src.packets = src.emission + src.packets
   src.spray = src.emission + src.spray
   src.sea = src.skiff + src.sea
-  src.mesh = src.skiff + src.heave + src.mesh
+  src.mesh = src.skiff + src.heave + src.chart + src.mesh
+  src.chart = src.heave + src.chart
   src.ground = src.heave + src.ground
   function program(frag, vert = '', flags = []) {
     const p = gpu.create('Program')
@@ -129,6 +132,9 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
   const leading = gl.getExtension('WEBGL_provoking_vertex')
   leading?.provokingVertexWEBGL(leading.FIRST_VERTEX_CONVENTION_WEBGL)
   const corner = program('mesh')
+  // How high the sea stands around the eye, and the sunlight that enters it.
+  const CELLS = 256
+  const chartHeights = program('chart', '', ['HEIGHTS', `CELLS ${CELLS}.`]), chartLight = program('chart', '', ['SUNLIGHT', `CELLS ${CELLS}.`])
   // The blur decodes some forty samples per pixel. One program for each camera curve, built
   // when a scene first blurs, spares it from choosing the curve for every sample.
   const blurs = new Map()
@@ -300,6 +306,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
   const trainMap = map(N, N, gl.RGBA16F, true, true)
   const longMaps = [0, 1, 2, 3].map(() => map(N, N, gl.RGBA16F, true, true))
   const longField = target(N, N, longMaps)
+  const heights = target(CELLS, CELLS, [map(CELLS, CELLS, gl.R32F, false, false, false)])
+  const chart = target(CELLS, CELLS, [map(CELLS, CELLS)])
   const emptyWake = layers(1, 1, 2, gl.RGBA8).tex
   // Water-only users never allocate hull meshes, shadow maps, soundings or wake buffers.
   let vessel
@@ -343,7 +351,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     const cols = Math.max(1, Math.min(600, Math.round(w * 0.43))),
       rows = Math.min(900, Math.round(h * 1.5))
     grid = [cols, rows]
-    corners = layers(cols + 1, rows + 1, 2, gl.RGBA32F)
+    corners = layers(cols + 1, rows + 1, 3, gl.RGBA32F)
     // Shares its depth with the scene, where the boat is drawn against it.
     triangles = target(w, h, [map(w, h, gl.R32UI, false, false, false)], scene.depth)
   }
@@ -643,7 +651,13 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
       gl.bindFramebuffer(gl.FRAMEBUFFER, view.fb)
       gl.clear(gl.COLOR_BUFFER_BIT)
     }
-    stage?.('Water surface')
+    stage?.('Water surface', params)
+    params.charted = low ? 1 : 0
+    params.chart = chart.tex
+    if (low) {
+      draw(chartHeights, heights)
+      draw(chartLight, chart, { heights: heights.tex })
+    }
     draw(corner, corners)
     gl.bindFramebuffer(gl.FRAMEBUFFER, triangles.fb)
     gl.clearBufferuiv(gl.COLOR, 0, [0, 0, 0, 0])
