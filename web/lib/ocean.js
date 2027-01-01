@@ -306,8 +306,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
   const trainMap = map(N, N, gl.RGBA16F, true, true)
   const longMaps = [0, 1, 2, 3].map(() => map(N, N, gl.RGBA16F, true, true))
   const longField = target(N, N, longMaps)
-  const heights = target(CELLS, CELLS, [map(CELLS, CELLS, gl.R32F, false, false, false)])
-  const chart = target(CELLS, CELLS, [map(CELLS, CELLS)])
+  const heights = target(CELLS, CELLS, [map(CELLS, CELLS, gl.RGBA32F, false, false, false)])
+  const chart = target(CELLS, CELLS, [map(CELLS, CELLS), map(CELLS, CELLS, gl.R16F)])
   const emptyWake = layers(1, 1, 2, gl.RGBA8).tex
   // Water-only users never allocate hull meshes, shadow maps, soundings or wake buffers.
   let vessel
@@ -337,7 +337,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     }
     return vessel
   }
-  let scene, temp, prior, grid, corners, triangles, radius, bloomDown, bloomUp
+  let airy = false, scene, temp, prior, grid, corners, triangles, radius, bloomDown, bloomUp
   function resize(w, h) {
     for (const t of [scene, temp, prior, radius, corners, triangles, ...(bloomDown ?? []), ...(bloomUp ?? [])]) t?.dispose()
     radius = null
@@ -351,7 +351,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     const cols = Math.max(1, Math.min(600, Math.round(w * 0.43))),
       rows = Math.min(900, Math.round(h * 1.5))
     grid = [cols, rows]
-    corners = layers(cols + 1, rows + 1, 3, gl.RGBA32F)
+    corners = layers(cols + 1, rows + 1, airy ? 4 : 3, gl.RGBA32F)
     // Shares its depth with the scene, where the boat is drawn against it.
     triangles = target(w, h, [map(w, h, gl.R32UI, false, false, false)], scene.depth)
   }
@@ -654,6 +654,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     stage?.('Water surface', params)
     params.charted = low ? Math.min(1, (14 - params.height) / 3) : 0 // from higher up, waves hide little of the sea
     params.chart = chart.tex
+    params.airMap = chart.maps[1]
+    params.crestAir = p.crestAir ?? 0
     if (low) {
       draw(chartHeights, heights)
       draw(chartLight, chart, { heights: heights.tex })
@@ -778,7 +780,11 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
       if (canvas.width !== w) canvas.width = w
       if (canvas.height !== h) canvas.height = h
     }
-    if (!scene || scene.w !== w || scene.h !== h) resize(w, h)
+    const air = p.crestAir > 0
+    if (!scene || scene.w !== w || scene.h !== h || air !== airy) {
+      airy = air
+      resize(w, h)
+    }
     const dt = (p.blur ?? 0) / (p.capeDory || p.motorBoat ? 120 : 96)
     if (dt > 0) {
       prior ??= target(w, h, [map(w, h)])

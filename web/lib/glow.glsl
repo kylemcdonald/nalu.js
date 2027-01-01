@@ -15,3 +15,8 @@ void waterLight(vec4 a,vec4 b,vec3 lost,out vec3 bySun,out vec3 bySky){
   bySun=exp(clamp(sun.x+k*(sun.y+k*sun.z),-4.,3.));
   bySky=exp(clamp(sky.x+k*sky.y,-4.,3.));
 }
+void airLight(vec4 a,vec4 b,vec3 lost,out vec3 bySun,out vec3 bySky){
+  vec3 k=(lost+2.8134)*0.5271;
+  bySun=exp(max(mix(vec3(a.x),vec3(a.y),k),0.))-1.;
+  bySky=exp(max(mix(vec3(a.z),vec3(a.w),k),0.))-1.;
+}
