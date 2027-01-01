@@ -27,7 +27,7 @@ const hints = {
 const fields = [
   [
     ['swellOnly', 'Swells only', 'switch'],
-    ['swell', 'Swell strength', 0, 0.082, 0.001, pctSlope],
+    ['swell', 'Swell strength', 0, 0.13, 0.001, pctSlope],
     ['wavelength', 'Swell length', 4, 40, 0.5, meters],
     ['swellWidth', 'Length variation', 0.1, 0.6, 0.01, (x) => '×' + Math.exp(x).toFixed(2)],
     ['swellSharp', 'Swell sharpness', 0, 1.5, 0.01, (x) => x.toFixed(2)],

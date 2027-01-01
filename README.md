@@ -6,7 +6,7 @@ Nalu means wave or surf in Hawaiian. This library renders an open ocean and its 
 
 Run `npm start` with Node.js 22 or later. Open port 8791 in a browser with hardware acceleration and floating-point WebGL render targets. Set `PORT` to change the port. The server listens on all interfaces. No build or dependency install is required. You can also serve `web/` as a static site.
 
-The demo opens on **Boats**, with the speedboat running a figure eight at 25 knots. Choose **Daytime**, **Sunset**, **Cloudy** or **Boats** with the scene buttons or keys 1–4. Each preset keeps its own settings until you reset it or reload the page. **Controls → Camera → Simulation speed** adjusts the clock for that scene.
+The demo opens on **Boats**, with the speedboat running a figure eight at 25 knots. Choose **Daytime**, **Sunset**, **Cloudy**, **Boats** or **Low sun** with the scene buttons or keys 1–5. Each preset keeps its own settings until you reset it or reload the page. **Controls → Camera → Simulation speed** adjusts the clock for that scene.
 
 In **Boats**, drag to orbit the boat. Use the two icons in **Controls → Boats** to switch between the Cape Dory 27 and Yamaha 23 on the same sea. The sailboat holds a straight course at 8 knots. The speedboat reaches 25 knots at the crossing of its figure eight and slows through the turns. The camera and wake settings stay in place. The speed readout beside the compass shows the actual speed.
 
@@ -58,7 +58,7 @@ Copy [web/lib](web/lib) into your static assets as a directory. Keep the shaders
 
 ### Scene state
 
-- `createScene(name)` returns an independent, mutable scene. `sceneNames` lists the four keys. The default is `daytime`.
+- `createScene(name)` returns an independent, mutable scene. `sceneNames` lists the five keys. The default is `daytime`.
 - `scene.camera.pos` is [x, z] in metres. With `scene.followBoat` enabled, it is an offset from the boat along the world axes. At zero yaw the eye looks along +z, with +x to the right. Height is in metres above mean sea level. Yaw and pitch are radians. A negative pitch looks down.
 - `scene.focal` is a focal length in pixels on a 960 × 540 reference sensor. The horizontal field of view at 16∶9 is `2 * Math.atan(480 / scene.focal)` radians.
 - `setWeather(scene, key)` loads a sky from `skyNames`. `setSky(scene.sim, key, value)` links `place`, `day` (1-based day of this year), `hour` (decimal local hours), `sunElevation` and `sunAzimuth` (degrees). Find place keys in `places`.
@@ -170,7 +170,7 @@ On cloud presets it had not seen, its sunlight was off by 26 to 34% of the mean.
 
 `bodyColor` is the light that a level sea sends back. Waves change it: they are bright where the sun stands behind them, and dark in the shade of others. [chart.glsl](web/lib/chart.glsl) draws the sea around the eye from above, with the sunlight that enters it. For each corner of the mesh, `lightBehind` in [mesh.glsl](web/lib/mesh.glsl) follows the bent line of sight into the water and adds up light that was scattered once. [glow.glsl](web/lib/glow.glsl) turns that into the light a path tracer finds, with a network of 117 numbers for each pixel. How much each colour loses per metre follows from `bodyColor`, so any colour works. The effect fades out between 31 and 63 m from the eye, and between 11 and 14 m above the sea. Beyond that, `bodyColor` stays as it is.
 
-`crestAir` puts bubbles under steep crests, from 0 for none to 1 for dense white water. They hang where the waves press the surface together, and thin out within half a metre of depth. A calm sea has none. Sunlight mostly passes them straight ahead, so a crest lights up when the sun stands low behind it. A second network of the same size adds their light to that of the clear water.
+`crestAir` puts bubbles under steep crests, from 0 for none to 1 for dense white water. They hang where the waves press the surface together, and thin out within half a metre of depth. A calm sea has none. Only the scene `backlit` starts with some. Sunlight mostly passes them straight ahead, so a crest lights up when the sun stands low behind it. A second network of the same size adds their light to that of the clear water.
 
 The network learned from paths traced under the waves this library draws. [water.glsl](offline/water.glsl) calls the same `heave` and the same inputs. To train it again after changing the waves or the inputs, start the demo and run these commands, with the same tools as for the clouds.
 
