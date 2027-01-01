@@ -89,14 +89,17 @@ def plain(net):  # the same for inputs as they come
     return [a / sd, b - a / sd @ mean, *rest]
 
 
-def error(seas, guess):  # of sun and sky together, for the four kinds of water. The two halves take out the grain.
+def error(seas, guess, patch=1):  # of sun and sky together, for the four kinds of water. The two halves take out the grain.
     e = []
     for x, k, a, b, share, bright in seas:
         if len(x) < 500:
             continue
         mix = lambda v: share * v[:, :4] + (1 - share) * v[:, 4:]
-        p = mix(guess(x, k))
-        e.append(((p - mix(a)) * (p - mix(b)) / bright**2).mean(0))
+        p, a, b = mix(guess(x, k)), mix(a), mix(b)
+        if patch > 1:  # averages over points that expect about the same light
+            i = mix(bubbles(None, x, k)).sum(1).argsort()[: len(x) // patch * patch]
+            p, a, b, bright = (v[i].reshape(-1, patch, 4).mean(1) for v in (p, a, b, bright))
+        e.append(((p - a) * (p - b) / bright**2).mean(0))
     return [round(v, 3) for v in torch.stack(e).mean(0).clamp(min=0).sqrt().tolist()]
 
 
@@ -119,15 +122,16 @@ def glsl(w, head, ends):
 
 
 sets = list(zip(*(load(f) for f in sorted(Path(sys.argv[1]).glob("*.bin")))))
-names = ("waves", "bubbles")
+# Waves focus light into lines too fine for the mesh, and bubbles light up along them: judge those by patches.
+names, patches = ("waves", "bubbles"), (1, 64)
 print(len(sets[0]), "seas. Error for clear to murky water, as a share of how bright the water looks there")
 if "--study" in sys.argv:
-    for name, seas, guess, once in zip(names, sets, (light, bubbles), (estimate, lambda x, k: bubbles(None, x, k))):
+    for name, patch, seas, guess, once in zip(names, patches, sets, (light, bubbles), (estimate, lambda x, k: bubbles(None, x, k))):
         nothing = lambda x, k: torch.full((len(x), 8), 1.0 if name == "waves" else 0.0, device=device)
-        print(name, "| left out", error(seas, nothing), "scattered once", error(seas, once))
+        print(name, "| left out", error(seas, nothing, patch), "scattered once", error(seas, once, patch))
         for third in range(3):
             w = fit([s for i, s in enumerate(seas) if i % 3 != third], guess, steps=3000)
-            print("  network, unseen seas", error(seas[third::3], lambda x, k: guess(w, x, k)), "without it", error(seas[third::3], nothing), flush=True)
+            print("  network, unseen seas", error(seas[third::3], lambda x, k: guess(w, x, k), patch), "without it", error(seas[third::3], nothing, patch), flush=True)
 else:
     head = [
         "// How waves change the light that comes out of the water, against the same view of a level sea,",
@@ -140,12 +144,12 @@ else:
     added = [f"(exp(clamp(mix(vec3(a.{p}),vec3(a.{q}),k),0.,6.))-1.)*" for p, q in ("xy", "zw")]
     out, text = Path(__file__).parent.parent / "web/lib/glow.glsl", ""
     old = out.read_text()
-    for name, seas, guess, start, first in zip(names, sets, (light, bubbles), (head, more), (["", ""], added)):
+    for name, patch, seas, guess, start, first in zip(names, patches, sets, (light, bubbles), (head, more), (["", ""], added)):
         if name == "waves" and "--bubbles" in sys.argv:  # keep the other network as it is
             text += old[: old.index(more[0])] if more[0] in old else old[: old.index("void airLight")] if "void airLight" in old else old
             continue
-        best = min((fit(seas, guess, seed=s) for s in range(3)), key=lambda w: sum(error(seas, lambda x, k: guess(w, x, k))))
+        best = min((fit(seas, guess, seed=s) for s in range(3)), key=lambda w: sum(error(seas, lambda x, k: guess(w, x, k), patch)))
         w = plain(best)
-        print(name, sum(v.numel() for v in w), "numbers", error(seas, lambda x, k: guess(best, x, k)))
+        print(name, sum(v.numel() for v in w), "numbers", error(seas, lambda x, k: guess(best, x, k), patch))
         text += glsl(w, start, [f"  {n}={f}{c};" for n, f, c in zip(("bySun", "bySky"), first, curves)])
     out.write_text(text)
