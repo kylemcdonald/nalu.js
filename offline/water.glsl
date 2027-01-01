@@ -120,12 +120,23 @@ float through(vec3 p,vec3 d,vec3 s){
   float bend=sq(eta/length(eta*s-d));
   return (1.-F)*D/ci*bend*hi*ho/(1.+hides(ci)+hides(co));
 }
-float lobeShare(vec3 d){
-  float c=dot(d,lobe);
+float lobeShare(vec3 d,vec3 l,vec3 u,vec3 v,vec2 wide){
+  float c=dot(d,l);
   if(c<=.05)return 0.;
-  vec2 a=vec2(dot(d,lobeU),dot(d,lobeV))/(c*lobeWide);
+  vec2 a=vec2(dot(d,u),dot(d,v))/(c*wide);
   float q=.5*dot(a,a);
-  return (.75*exp(-q)+.25/9.*exp(-q/9.))/(2.*PI*lobeWide.x*lobeWide.y*c*c*c);
+  return (.75*exp(-q)+.25/9.*exp(-q/9.))/(2.*PI*wide.x*wide.y*c*c*c);
+}
+// Where the sun stands for a point close under a steep wave. xyz: direction, w: how wide.
+vec4 sunFrom(vec3 p,float deep,vec3 s){
+  const float eta=1./WATER;
+  vec2 up=lobe.xz/max(lobe.y,.2),at=p.xz+up*deep;
+  at=p.xz+up*max(seaAt(at).x-p.y,0.);
+  vec3 n=tilted(seaAt(at).yz);
+  float c=dot(n,s);
+  if(c<=.02)return vec4(lobe,.1);
+  float bend=sqrt(1.-eta*eta*(1.-c*c))-eta*c;
+  return vec4(normalize(eta*s+bend*n),max(.02,1.5*bend*sqrt(.5*rough)));
 }
 float phase(float c){return texture(phaseMap,vec2(sqrt(max(0.,.5-.5*c)),.5)).g;}
 float bubbleTurn(float u){const float g=.85;return (1.+g*g-sq((1.-g*g)/(1.-g+2.*g*u)))/(2.*g);} // drawn from bubble()
@@ -163,7 +174,9 @@ void main(){
     for(int i=0;i<60;i++){
       vec3 u=random(),from=p;
       if(wet){
-        float rate=RATE[int(u.x*3.)],most=-log(u.y)/rate;
+        // Among bubbles the walk is as short as they are dense, or a few paths would outshine all others.
+        float dense=crestAir>0.?bubbles(p,seaAt(p.xz).x-p.y):0.,own=dense/(dense+.5);
+        float rate=u.x<own?dense:RATE[int((u.x-own)/(1.-own)*3.)],most=-log(u.y)/rate;
         float veil,more;
         bool hit=travel(p,d,most,1.,veil);
         float t=length(p-from);
@@ -171,12 +184,20 @@ void main(){
         if(len*lost.x>14.||p.y< -250.)break;
         if(!hit){
           float air=crestAir>0.?bubbles(p,seaAt(p.xz).x-p.y):0.,all=murk+air;
-          beta*=all*exp(-murk*t-veil)/ways(t);
+          beta*=all*exp(-murk*t-veil)/mix(ways(t),dense*exp(-dense*t),own);
           // Aim at the sun through the waves.
           u=random();
-          vec2 q=(u.z<.75?1.:3.)*gauss(u.xy)*lobeWide;
-          vec3 w=normalize(lobe+lobeU*q.x+lobeV*q.y),e=p;
-          float k=beta*(murk*phase(dot(d,w))+air*bubble(dot(d,w)))/(all*lobeShare(w));
+          vec2 q=(u.z<.75?1.:3.)*gauss(u.xy);
+          vec3 w=lobe+lobeU*q.x*lobeWide.x+lobeV*q.y*lobeWide.y,e=p;
+          float aimed;
+          if(crestAir>0.){ // bubbles hang under slopes unlike the rest of the sea: aim half of the time through the wave above
+            vec4 l=sunFrom(p,max(seaAt(p.xz).x-p.y,0.),s);
+            vec3 a=normalize(cross(l.xyz,abs(l.y)<.9?vec3(0.,1.,0.):vec3(1.,0.,0.))),b=cross(l.xyz,a);
+            if(random().x<.5)w=l.xyz+l.w*(a*q.x+b*q.y);
+            w=normalize(w);
+            aimed=.5*lobeShare(w,lobe,lobeU,lobeV,lobeWide)+.5*lobeShare(w,l.xyz,a,b,l.ww);
+          }else{w=normalize(w);aimed=lobeShare(w,lobe,lobeU,lobeV,lobeWide);}
+          float k=beta*(murk*phase(dot(d,w))+air*bubble(dot(d,w)))/(all*max(aimed,1e-9));
           if(k>0.&&travel(e,w,1e3,1.,more)){
             float way=length(e-p),out_=through(e,w,s);
             vec3 o=e+vec3(0.,.006,0.);
@@ -186,7 +207,7 @@ void main(){
           u=random();
           d=u.z*all<air?around(d,bubbleTurn(u.x),u.y):turned(d,u.xy);
         }else{
-          beta*=exp(-murk*t-veil)/free(t);
+          beta*=exp(-murk*t-veil)/mix(free(t),exp(-dense*t),own);
           vec3 n=tilted(seaAt(p.xz).yz),f=tilted(seaAt(p.xz).yz+gauss(random().xy)*sqrt(.5*rough));
           if(dot(f,d)<=0.)f=n;
           float ci=dot(f,d),F=mirrors(max(ci,0.),1./WATER,ct);
