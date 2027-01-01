@@ -12,9 +12,9 @@ let state = 20261231
 const random = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32)
 const from = (a, b) => a + (b - a) * random(), log = (a, b) => a * (b / a) ** random(), pick = (a) => a[Math.floor(random() * a.length)]
 export const cases = []
-for (let i = 0; i < 640; i++) { // the last 160 are steep
-  const steep = i >= 480, glow = steep || i % 3 > 0, scene = pick(['daytime', 'sunset', 'cloudy', 'boats'])
-  const c = { name: (steep ? 'steep' : glow ? 'behind' : 'any') + i, scene, t: from(0, 500), sun: glow ? log(3, 40) : log(1, 90), set: {}, lost: [0, 1, 2, 3].map((k) => 0.015 * 200 ** ((k + random()) / 4)) }
+for (let i = 0; i < 800; i++) { // the last 320 are steep, and in the last 160 the swell comes towards the eye
+  const steep = i >= 480, meet = i >= 640, glow = steep || i % 3 > 0, scene = pick(['daytime', 'sunset', 'cloudy', 'boats'])
+  const c = { name: (meet ? 'meet' : steep ? 'steep' : glow ? 'behind' : 'any') + i, scene, t: from(0, 500), sun: glow ? log(3, 40) : log(1, 90), set: {}, lost: [0, 1, 2, 3].map((k) => 0.015 * 200 ** ((k + random()) / 4)) }
   if (glow || random() < 0.6) Object.assign(c.set, {
     swell: glow ? from(0.02, 0.082) : from(0, 0.082), wavelength: log(8, 40), swellSpread: from(0, 1), swellHeading: from(-180, 180), swellSharp: from(0, 1),
     waves: glow ? from(0.06, 0.14) : from(0, 0.14), peak: glow ? log(1.5, 5) : log(0.3, 5), direction: from(-180, 180), spread: from(0.1, 2.4), chop: from(0.5, 1.6), crestFocus: from(0, 1.2),
@@ -24,6 +24,11 @@ for (let i = 0; i < 640; i++) { // the last 160 are steep
   c.turn = glow ? from(-0.8, 0.8) : from(-Math.PI, Math.PI) // from the sun
   c.focal = log(330, 1400)
   if (steep) Object.assign(c.set, { swell: from(0.08, 0.13), wavelength: log(8, 25), swellSharp: from(0.5, 1) })
+  if (meet) {
+    Object.assign(c.set, { swell: from(0.1, 0.13), swellSharp: from(0.6, 1.2), swellSpread: from(0.03, 0.3), waves: from(0.04, 0.12) })
+    Object.assign(c, { meet: from(-50, 50), over: log(0.4, 1.6), turn: from(-0.5, 0.5), sun: log(3, 25) })
+    c.camera.pitch = from(-0.08, 0.1)
+  }
   c.set.crestAir = 0.03 * 40 ** ((i * 0.618034) % 1)
   cases.push(c)
 }
@@ -171,6 +176,7 @@ export async function open(url) {
       Object.assign(scene.camera, c.camera)
       if (c.turn !== undefined) scene.camera.yaw = (scene.sim.sunAzimuth - scene.simHeading) * rad + c.turn
       const render = (teach = 0) => ocean.render(c.t, Object.assign(scene, { teach }), { width, height, stage: (_, params) => { if (params) known = params } })
+      if (c.meet !== undefined) scene.swellHeading = scene.camera.yaw / rad + 180 + c.meet
       if (c.over !== undefined) {
         scene.camera.height = 3
         // The height of the water arrives a frame late, and only once the browser had a turn.

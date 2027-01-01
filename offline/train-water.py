@@ -60,7 +60,7 @@ def estimate(x, k):  # light scattered once, as mesh.glsl adds it up
 
 
 def bubbles(w, x, k):  # what they add: light scattered once, put right by the network
-    return torch.cat([x[:, i : i + 1] + k * (x[:, i + 1 : i + 2] - x[:, i : i + 1]) for i in (0, 2)], 1).clamp(0, 6).expm1() * (1 if w is None else light(w, x, k))
+    return torch.cat([x[:, i : i + 1] + k * (x[:, i + 1 : i + 2] - x[:, i : i + 1]) for i in (0, 2)], 1).clamp(0, 8).expm1() * (1 if w is None else light(w, x, k))
 
 
 def fit(seas, guess, steps=12000, seed=1, wide=8):
@@ -121,10 +121,13 @@ def glsl(w, head, ends):
     return "\n".join(out) + "\n"
 
 
-sets = list(zip(*(load(f) for f in sorted(Path(sys.argv[1]).glob("*.bin")))))
+files = sorted(Path(sys.argv[1]).glob("*.bin"))
+sets = [list(v) for v in zip(*(load(f) for f in files))]
+# The first network is too small for the steep seas as well: with them it gets worse in all the others.
+sets[0] = [s for s, f in zip(sets[0], files) if not f.stem.startswith(("steep", "meet"))]
 # Waves focus light into lines too fine for the mesh, and bubbles light up along them: judge those by patches.
 names, patches = ("waves", "bubbles"), (1, 64)
-print(len(sets[0]), "seas. Error for clear to murky water, as a share of how bright the water looks there")
+print(*map(len, sets), "seas. Error for clear to murky water, as a share of how bright the water looks there")
 if "--study" in sys.argv:
     for name, patch, seas, guess, once in zip(names, patches, sets, (light, bubbles), (estimate, lambda x, k: bubbles(None, x, k))):
         nothing = lambda x, k: torch.full((len(x), 8), 1.0 if name == "waves" else 0.0, device=device)
@@ -141,7 +144,7 @@ else:
     ]
     more = ["// What bubbles under the crests add to it. a: airy, see mesh.glsl.", head[3].replace("waterLight", "airLight")]
     curves = [f"exp(clamp({v},-4.,3.))" for v in ("sun.x+k*(sun.y+k*sun.z)", "sky.x+k*sky.y")]
-    added = [f"(exp(clamp(mix(vec3(a.{p}),vec3(a.{q}),k),0.,6.))-1.)*" for p, q in ("xy", "zw")]
+    added = [f"(exp(clamp(mix(vec3(a.{p}),vec3(a.{q}),k),0.,8.))-1.)*" for p, q in ("xy", "zw")]
     out, text = Path(__file__).parent.parent / "web/lib/glow.glsl", ""
     old = out.read_text()
     for name, patch, seas, guess, start, first in zip(names, patches, sets, (light, bubbles), (head, more), (["", ""], added)):

@@ -29,18 +29,21 @@ vec4 lightBehind(vec3 v,out vec4 airy){
   vec3 w=refract(v,n,1./WATER),level=refract(v,up,1./WATER),down=-refract(-s,up,1./WATER);
   float in_=s.y*enters(s.y)/down.y;
   vec4 sum=vec4(0.),flat_=vec4(0.);
-  float t=0.,inside=1.,veil=0.; // veil: how much air the line of sight has passed
+  float t=0.,veil=0.; // veil: how much air the line of sight has passed
   for(int i=0;i<9;i++){
     float dt=.14*exp2(.8*float(i)),mid=t+.5*dt;
     t+=dt;
     float deep=-level.y*mid;
     flat_+=dt*vec4(in_*forward(dot(level,down))*exp(-MURKY*(mid+deep/down.y)),exp(-MURKY*(mid+1.2*deep)));
-    if(inside<=0.)continue;
     vec3 q=vec3(at.x,here.x,at.y)+w*mid,u=down;
     vec4 c=textureLod(chart,chartPlace(q.xz),0.);
     deep=c.x-q.y;
-    inside*=sat(.5+3.*deep/dt); // the line of sight may leave the wave again: let it fade there
-    deep=max(deep,0.);
+    // At the back of a crest, the surface mirrors the line of sight down again. Turn it softly:
+    // corners of the same triangle may lie on both sides.
+    float back=sat(.5-3.*deep/dt);
+    vec3 l=reflect(w,normalize(vec3(-c.z,1.,-c.w)));
+    deep=abs(deep);
+    q.y=c.x-deep;
     float way=deep/u.y;
     for(int k=0;k<2;k++){
       c=textureLod(chart,chartPlace(q.xz+u.xz*min(way,25.)),0.);
@@ -48,12 +51,12 @@ vec4 lightBehind(vec3 v,out vec4 airy){
       u=-refract(-s,normalize(vec3(-c.z,1.,-c.w)),1./WATER);
     }
     float sunny=c.y/max(.2,u.y);
-    vec4 comes=inside*dt*vec4(sunny*exp(-MURKY*(mid+way)),exp(-MURKY*(mid+1.2*deep)));
-    sum+=comes*vec4(vec2(forward(dot(w,u))),1.,1.);
+    vec4 comes=dt*vec4(sunny*exp(-MURKY*(mid+way)),exp(-MURKY*(mid+1.2*deep)));
+    sum+=comes*vec4(vec2(mix(forward(dot(w,u)),forward(dot(l,u)),back)),1.,1.);
     if(crestAir>0.){
       float air=AIR*crestAir*textureLod(airMap,chartPlace(q.xz),0.).r*exp(-deep/AIR_DEEP);
       veil+=.5*dt*air;
-      airy+=comes*air*exp(-.3*veil)*vec4(vec2(13.*bubble(dot(w,u))),30.,30.);
+      airy+=comes*air*exp(-.3*veil)*vec4(vec2(13.*mix(bubble(dot(w,u)),bubble(dot(l,u)),back)),30.,30.);
       veil+=.5*dt*air;
     }
   }
