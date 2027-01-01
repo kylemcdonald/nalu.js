@@ -161,7 +161,8 @@ vec3 optical(vec3 v,vec3 n,vec2 variance,vec3 body,out float mirrored){ // varia
   }
   // Where a crest has folded over, the eye meets the surface from behind:
   // shade it as a steep face, which shows the water body.
-  if(total<=0.)return mix(body,skyLight(az(v),.3,blur),.02);
+  // At the rim of a crest only the normal turns away: that mirrors the sky like the water beside it.
+  if(total<=0.)return mix(body,skyLight(az(v),gl_FrontFacing?.05:.3,blur),gl_FrontFacing?.8:.02);
   mirrored=dot(sky0,LUMA)/max(1.e-9,dot(sum,LUMA));
   return sum/total;
 }
