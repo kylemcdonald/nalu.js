@@ -27,7 +27,7 @@ function preset(name) {
     heel: 0, immersion: 0.235, foam: 1.06, foamLifetime: 3.2,
     wakeWidth: 1, wakeHeight: 1, wakeTurbulence: 1, breaking: 0.82,
     exposure: 1, glow: 1, blur: 0, lensBlur: 0, vignette: 1, displayHlg: 0,
-    debugView: 0, debugRange: 0.25,
+    crestAir: 0, debugView: 0, debugRange: 0.25,
     ...water,
     bodyColor: mirror.bodyColor ?? water.bodyColor,
     baseRoughness2: mirror.baseRoughness2 ?? water.baseRoughness2,

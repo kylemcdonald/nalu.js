@@ -3,7 +3,7 @@
 // metres from the point of the mean sea under the eye.
 uniform float wide;      // half the width of the map that holds the sea
 uniform int points;      // texels along each side of it
-uniform sampler2D seaMap,placeMap,facingMap,phaseMap;
+uniform sampler2D seaMap,underMap,placeMap,facingMap,phaseMap; // underMap: the air under the crests
 uniform int seed;
 uniform float calm;      // 1: a level sea, for comparison
 uniform vec4 lost;       // four kinds of water: what each loses per metre
@@ -22,7 +22,7 @@ void main(){
     from=mix(from,at-to.xz,i<4?1.:.6);
   }
   if(boatEnabled)to.y+=wakeSurface(at+boat,cell).x;
-  frag=vec4(to.y*(1.-smoothstep(.9,1.,max(abs(at.x),abs(at.y))/wide)),0.,0.,1.);
+  frag=vec4(to*(1.-smoothstep(.9,1.,max(abs(at.x),abs(at.y))/wide)),1.);
 }
 #else
 vec4 seaAt(vec2 at){return calm>0.?vec4(0.,0.,0.,0.):textureLod(seaMap,.5+.5*at/wide,0.);}
@@ -30,13 +30,17 @@ vec4 seaAt(vec2 at){return calm>0.?vec4(0.,0.,0.,0.):textureLod(seaMap,.5+.5*at/
 #ifdef SLOPES
 // Slopes, and the variance of all slopes too fine for this map.
 uniform sampler2D tallMap;
-out vec4 frag;
+layout(location=0) out vec4 frag;
+layout(location=1) out float air;
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy),top=ivec2(points-1),a=max(p-1,ivec2(0)),b=min(p+1,top);
   float cell=2.*wide/float(points);
-  vec2 s=vec2(texelFetch(tallMap,ivec2(b.x,p.y),0).r-texelFetch(tallMap,ivec2(a.x,p.y),0).r,
-    texelFetch(tallMap,ivec2(p.x,b.y),0).r-texelFetch(tallMap,ivec2(p.x,a.y),0).r)/(2.*cell);
-  frag=vec4(texelFetch(tallMap,p,0).r,s,dot(s,s));
+  vec2 s=vec2(texelFetch(tallMap,ivec2(b.x,p.y),0).y-texelFetch(tallMap,ivec2(a.x,p.y),0).y,
+    texelFetch(tallMap,ivec2(p.x,b.y),0).y-texelFetch(tallMap,ivec2(p.x,a.y),0).y)/(2.*cell);
+  frag=vec4(texelFetch(tallMap,p,0).y,s,dot(s,s));
+  int d=int(.5*AIR_WIDE/cell+.5);
+#define AT(x,y) texelFetch(tallMap,clamp(p+ivec2(x,y),ivec2(0),top),0).xz
+  air=airIn(AT(-d,0),AT(d,0),AT(0,-d),AT(0,d),2.*float(d)*cell);
 }
 #endif
 uvec3 state;
@@ -61,11 +65,18 @@ void main(){
 #endif
 #ifdef WALK
 uniform float rough; // variance of the slopes too fine for the map
+float bubbles(vec3 p,float deep){return AIR*crestAir*textureLod(underMap,.5+.5*p.xz/wide,0.).r*exp(-max(deep,0.)/AIR_DEEP);}
 // Walk to the surface, or as far as `most`. side 1: in the water, -1: in the air.
-bool travel(inout vec3 p,vec3 d,float most,float side){
-  float t=0.,near=STEEP*length(d.xz)+side*d.y,last=.004;
-  for(int i=0;i<140;i++){
+bool travel(inout vec3 p,vec3 d,float most,float side,out float veil){ // veil: how many bubbles were on the way
+  float t=0.,near=STEEP*length(d.xz)+side*d.y,last=.004,here=0.,step_=0.;
+  veil=0.;
+  for(int i=0;i<200;i++){
     float gap=side*(seaAt(p.xz).x-p.y);
+    if(crestAir>0.&&side>0.){
+      float air=bubbles(p,gap);
+      veil+=.5*step_*(i>0?here+air:0.);
+      here=air;
+    }
     if(gap<=0.){
       float back=(last-gap)>0.?gap/(last-gap):0.; // gap is negative
       p+=d*.003*clamp(back,-1.,0.);
@@ -73,11 +84,14 @@ bool travel(inout vec3 p,vec3 d,float most,float side){
     }
     if(near<=0.||max(abs(p.x),abs(p.z))>wide*1.6&&side<0.)break;
     float dt=max(gap/near,.003);
+    if(crestAir>0.&&side>0.&&gap<5.*AIR_DEEP)dt=min(dt,.2);
     last=gap;
     if(t+dt>=most)break;
-    t+=dt;p+=d*dt;
+    t+=dt;p+=d*dt;step_=dt;
   }
-  p+=d*max(0.,min(most,1e4)-t);
+  float rest=max(0.,min(most,1e4)-t);
+  p+=d*rest;
+  if(here>0.)veil+=.5*rest*(here+bubbles(p,seaAt(p.xz).x-p.y));
   return false;
 }
 float mirrors(float c,float eta,out float ct){ // share that stays on its side; eta: index beyond / index here
@@ -114,11 +128,13 @@ float lobeShare(vec3 d){
   return (.75*exp(-q)+.25/9.*exp(-q/9.))/(2.*PI*lobeWide.x*lobeWide.y*c*c*c);
 }
 float phase(float c){return texture(phaseMap,vec2(sqrt(max(0.,.5-.5*c)),.5)).g;}
-vec3 turned(vec3 d,vec2 u){
-  float c=texture(phaseMap,vec2(u.x,.5)).r,s=sqrt(max(0.,1.-c*c)),a=2.*PI*u.y;
+float bubbleTurn(float u){const float g=.85;return (1.+g*g-sq((1.-g*g)/(1.-g+2.*g*u)))/(2.*g);} // drawn from bubble()
+vec3 around(vec3 d,float c,float turn_){
+  float s=sqrt(max(0.,1.-c*c)),a=2.*PI*turn_;
   vec3 t=normalize(cross(d,abs(d.y)<.9?vec3(0.,1.,0.):vec3(1.,0.,0.))),b=cross(d,t);
   return normalize(c*d+s*(cos(a)*t+sin(a)*b));
 }
+vec3 turned(vec3 d,vec2 u){return around(d,texture(phaseMap,vec2(u.x,.5)).r,u.y);}
 layout(location=0) out vec4 sunlight; // for one unit of sun on a surface that faces it
 layout(location=1) out vec4 skylight; // for a sky of one unit everywhere
 layout(location=2) out vec4 share;    // x: what the light is divided by
@@ -148,25 +164,29 @@ void main(){
       vec3 u=random(),from=p;
       if(wet){
         float rate=RATE[int(u.x*3.)],most=-log(u.y)/rate;
-        bool hit=travel(p,d,most,1.);
+        float veil,more;
+        bool hit=travel(p,d,most,1.,veil);
         float t=length(p-from);
         len+=t;
         if(len*lost.x>14.||p.y< -250.)break;
         if(!hit){
-          beta*=murk*exp(-murk*t)/ways(t);
+          float air=crestAir>0.?bubbles(p,seaAt(p.xz).x-p.y):0.,all=murk+air;
+          beta*=all*exp(-murk*t-veil)/ways(t);
           // Aim at the sun through the waves.
           u=random();
           vec2 q=(u.z<.75?1.:3.)*gauss(u.xy)*lobeWide;
           vec3 w=normalize(lobe+lobeU*q.x+lobeV*q.y),e=p;
-          float k=beta*phase(dot(d,w))/lobeShare(w);
-          if(k>0.&&travel(e,w,1e3,1.)){
+          float k=beta*(murk*phase(dot(d,w))+air*bubble(dot(d,w)))/(all*lobeShare(w));
+          if(k>0.&&travel(e,w,1e3,1.,more)){
             float way=length(e-p),out_=through(e,w,s);
             vec3 o=e+vec3(0.,.006,0.);
-            if(out_>0.&&!travel(o,s,1e3,-1.))sunlight+=k*out_*exp(-murk*way-lost*(len+way));
+            float none;
+            if(out_>0.&&!travel(o,s,1e3,-1.,none))sunlight+=k*out_*exp(-murk*way-more-lost*(len+way));
           }
-          d=turned(d,random().xy);
+          u=random();
+          d=u.z*all<air?around(d,bubbleTurn(u.x),u.y):turned(d,u.xy);
         }else{
-          beta*=exp(-murk*t)/free(t);
+          beta*=exp(-murk*t-veil)/free(t);
           vec3 n=tilted(seaAt(p.xz).yz),f=tilted(seaAt(p.xz).yz+gauss(random().xy)*sqrt(.5*rough));
           if(dot(f,d)<=0.)f=n;
           float ci=dot(f,d),F=mirrors(max(ci,0.),1./WATER,ct);
@@ -175,7 +195,8 @@ void main(){
           else{d=normalize(d*WATER+f*(ct-WATER*ci));p.y+=.006;wet=false;}
         }
       }else{
-        if(!travel(p,d,1e3,-1.)){if(d.y>0.)skylight+=beta*exp(-lost*len);break;}
+        float none;
+        if(!travel(p,d,1e3,-1.,none)){if(d.y>0.)skylight+=beta*exp(-lost*len);break;}
         vec3 f=tilted(seaAt(p.xz).yz);
         float ci=-dot(f,d),F=mirrors(max(ci,0.),WATER,ct);
         if(random().x<F){d=normalize(d+2.*ci*f);p.y+=.006;}

@@ -23,6 +23,7 @@ for (let i = 0; i < 480; i++) {
   c.over = glow ? log(0.4, 3) : log(0.4, 12)
   c.turn = glow ? from(-0.8, 0.8) : from(-Math.PI, Math.PI) // from the sun
   c.focal = log(330, 1400)
+  c.set.crestAir = 0.03 * 40 ** ((i * 0.618034) % 1)
   cases.push(c)
 }
 
@@ -62,7 +63,7 @@ export async function open(url) {
       const text = await r.text()
       if (!text.includes(mark)) throw Error('water.glsl has changed')
       return new Response(text.replace('void shade(){', 'uniform float teach;\nvoid shade(){').replace(mark, mark + `
-  relief=teach<.5?vec4(view,edge):teach<1.5?vec4(-n.xz/n.y,spread):teach<2.5?behind:glowView(v,n);\n`))
+  relief=teach<.5?vec4(view,edge):teach<1.5?vec4(-n.xz/n.y,spread):teach<2.5?behind:teach<3.5?glowView(v,n):airy;\n`))
     }
     const { createOcean, createScene } = await import('./nalu.js'), { N } = await import('./spectrum.js')
     const canvas = document.createElement('canvas'), ocean = await createOcean(canvas, { geometry: true }), gl = ocean.gl
@@ -104,7 +105,7 @@ export async function open(url) {
       return { fb, w, h, maps }
     }
     const WIDE = 64, POINTS = 2048, SIDE = 128 // metres each way, texels, and points of each sea along each side
-    const tall = target(POINTS, POINTS, [texture(POINTS, POINTS, gl.R32F)]), sea = target(POINTS, POINTS, [texture(POINTS, POINTS, gl.RGBA32F, true, 12)])
+    const tall = target(POINTS, POINTS, [texture(POINTS, POINTS, gl.RGBA32F)]), sea = target(POINTS, POINTS, [texture(POINTS, POINTS, gl.RGBA32F, true, 12), texture(POINTS, POINTS, gl.R16F, true)])
     const one = target(1, 1, [texture(1, 1, gl.RGBA32F)]), place = texture(SIDE, SIDE, gl.RGBA32F), facing = texture(SIDE, SIDE, gl.RGBA32F)
     const sums = [0, 1].map(() => target(SIDE, SIDE, [0, 1, 2].map(() => texture(SIDE, SIDE, gl.RGBA32F))))
     const phaseMap = texture(2048, 1, gl.RGBA32F, true)
@@ -178,9 +179,9 @@ export async function open(url) {
     }
     window.survey = (calm = 0) => {
       gl.disable(gl.BLEND)
-      const values = { ...known, wide: WIDE, points: POINTS, murk, phaseMap, calm }
+      const values = { ...known, wide: WIDE, points: POINTS, murk, phaseMap, calm, underMap: sea.maps[1] }
       draw(programs.sea, tall, values)
-      draw(programs.slopes, sea, { ...values, tallMap: tall.maps[0] })
+      draw(programs.slopes, sea, { ...values, underMap: null, tallMap: tall.maps[0] })
       gl.bindTexture(gl.TEXTURE_2D, sea.maps[0])
       gl.generateMipmap(gl.TEXTURE_2D)
       draw(programs.rough, one, { ...values, seaMap: sea.maps[0] })
@@ -206,10 +207,10 @@ export async function open(url) {
         return r
       })
     }
-    // One row for each point: 8 inputs, its distance, then light from the sun and the sky with waves
-    // and without, twice.
+    // One row for each point: 8 inputs, its distance, then light from the sun and the sky with waves,
+    // twice, without waves, twice, and with bubbles, twice, then 4 inputs about them.
     window.trace = async (c, draws, seed) => {
-      const [w, h] = [1280, 720], { render } = await stage(c, w, h), maps = [0, 1, 2, 3].map((k) => { render(k); const d = new Uint16Array(4 * w * h); ocean.readSurface(d); return d })
+      const [w, h] = [1280, 720], { render } = await stage(c, w, h), maps = [0, 1, 2, 3, 4].map((k) => { render(k); const d = new Uint16Array(4 * w * h); ocean.readSurface(d); return d })
       const at = (m, i, j) => half[maps[m][4 * i + j]], points = new Float32Array(4 * SIDE * SIDE), tilts = points.slice(), where = [], good = []
       for (let i = 0; i < w * h; i++) { const r = Math.hypot(at(0, i, 0), at(0, i, 1), at(0, i, 2)); if (at(0, i, 3) > 0.99 && r < 50) good.push(i) }
       if (good.length < 2000) return null
@@ -220,12 +221,13 @@ export async function open(url) {
         for (let j = 0; j < 4; j++) { points[4 * k + j] = j < 3 ? at(0, i, j) : 1; tilts[4 * k + j] = at(1, i, j) }
       }
       const values = { ...survey(), lost: c.lost }
-      const waves = light(values, points, tilts, draws, seed), level = light({ ...values, calm: 1 }, points, tilts, draws / 2, seed + 500)
-      const rows = new Float32Array(41 * SIDE * SIDE)
+      const waves = light({ ...values, crestAir: 0 }, points, tilts, draws, seed), airy = light(values, points, tilts, draws, seed + 800), level = light({ ...values, calm: 1, crestAir: 0 }, points, tilts, draws / 2, seed + 500)
+      const rows = new Float32Array(61 * SIDE * SIDE)
       for (let k = 0; k < SIDE * SIDE; k++) {
-        for (let j = 0; j < 8; j++) rows[41 * k + j] = at(j < 4 ? 2 : 3, where[k], j % 4)
-        rows[41 * k + 8] = Math.hypot(...points.subarray(4 * k, 4 * k + 3));
-        [...waves, ...level].forEach((a, i) => rows.set(a.subarray(8 * k, 8 * k + 8), 41 * k + 9 + 8 * i))
+        for (let j = 0; j < 8; j++) rows[61 * k + j] = at(j < 4 ? 2 : 3, where[k], j % 4)
+        rows[61 * k + 8] = Math.hypot(...points.subarray(4 * k, 4 * k + 3));
+        [...waves, ...level, ...airy].forEach((a, i) => rows.set(a.subarray(8 * k, 8 * k + 8), 61 * k + 9 + 8 * i))
+        for (let j = 0; j < 4; j++) rows[61 * k + 57 + j] = at(4, where[k], j)
       }
       const bytes = new Uint8Array(rows.buffer), text = []
       for (let i = 0; i < bytes.length; i += 32768) text.push(String.fromCharCode(...bytes.subarray(i, i + 32768)))
@@ -246,9 +248,9 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
     const bytes = Buffer.from(r.rows, 'base64'), rows = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4)
     fs.writeFileSync(`${out}/${c.name}.bin`, bytes)
     fs.writeFileSync(`${out}/${c.name}.json`, JSON.stringify(c))
-    const n = rows.length / 41, mean = (k) => { let s = 0; for (let j = 0; j < n; j++) s += rows[41 * j + k]; return s / n }
-    const two = (k) => [0, 1, 2, 3].map((j) => ((mean(9 + k + j) + mean(17 + k + j)) / (mean(25 + k + j) + mean(33 + k + j))).toFixed(2)).join(' ')
-    console.log(c.name.padEnd(10), c.scene.padEnd(8), 'sun', c.sun.toFixed(0).padStart(2), 'against a level sea: sun', two(0), 'sky', two(4), 'rough', r.rough.toFixed(4), Date.now() - start + 'ms')
+    const n = rows.length / 61, mean = (k) => { let s = 0; for (let j = 0; j < n; j++) s += rows[61 * j + k]; return s / n }
+    const against = (k, l) => [0, 1, 2, 3].map((j) => ((mean(k + j) + mean(k + 8 + j)) / (mean(l + j) + mean(l + 8 + j))).toFixed(2)).join(' ')
+    console.log(c.name.padEnd(10), c.scene.padEnd(8), 'sun', c.sun.toFixed(0).padStart(2), 'against a level sea: sun', against(9, 25), 'sky', against(13, 29), 'with bubbles', against(41, 25), against(45, 29), 'rough', r.rough.toFixed(4), Date.now() - start + 'ms')
   }
   await close()
 }

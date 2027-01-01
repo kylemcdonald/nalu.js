@@ -41,6 +41,7 @@ const fields = [
     ['crossing', 'Crossing angle', 0, 180, 1, (x) => angle(2 * x)],
     ['crestFocus', 'Crest focusing', 0, 1.5, 0.01, pct],
     ['chop', 'Crest sharpness', 0, 2, 0.01, (x) => x.toFixed(2)],
+    ['crestAir', 'Air in crests', 0, 1, 0.01, pct],
     ['trainSlope', 'Cross sea', 0, 0.06, 0.001, pctSlope],
     ['trainLength', 'Cross sea length', 6, 60, 0.1, meters],
     ['trainHeading', 'Cross sea direction', -180, 180, 1, deg],
@@ -159,6 +160,7 @@ export function buildOptions(container, tab, p, onChange, pickFocus, changeSpeed
       input.title = 'At 0° all swell components travel in exactly the same direction.'
     if (key === 'swellWidth')
       input.title = 'Multiply or divide the central length by this factor for one standard deviation.'
+    if (key === 'crestAir') input.title = 'Bubbles under steep crests. They light up when the sun stands behind the wave.'
     if (key === 'swellSharp') input.title = 'Narrows the crests of the swell and flattens its troughs.'
     if (key === 'lensBlur')
       input.title = 'Blurs the whole picture. 0% is the render as drawn, 100% applies the full lens filter.'

@@ -7,7 +7,7 @@ uniform ivec2 grid;
 vec3 view,facet;             // from the eye, and the normal of the triangle
 vec2 world,swellPos;
 float meshCell;
-vec4 behind;                 // light in the water behind it: see lightBehind in mesh.glsl
+vec4 behind,airy;            // light in the water behind it: see lightBehind in mesh.glsl
 vec4 restX,restY;            // change of world and swellPos to the next pixel across and up
 bool locate(){
   // A pixel beside the water continues its neighbour's triangle, so that derivatives in
@@ -45,6 +45,10 @@ bool locate(){
   facet=cross(ab,ac);
   vec4 la=texelFetch(corners,ivec3(a,2),0),lb=texelFetch(corners,ivec3(b,2),0),lc=texelFetch(corners,ivec3(c,2),0);
   behind=la+s.x*(lb-la)+s.y*(lc-la);
+  if(crestAir>0.){
+    la=texelFetch(corners,ivec3(a,3),0),lb=texelFetch(corners,ivec3(b,3),0),lc=texelFetch(corners,ivec3(c,3),0);
+    airy=la+s.x*(lb-la)+s.y*(lc-la);
+  }
   return wet;
 }
 uniform float peak,wavelength,skim,clearance;
@@ -89,7 +93,13 @@ vec3 bodyLight(vec3 v,vec3 n,float strength){
   vec3 light=bodyLight();
   if(strength<=0.)return light;
   vec3 bySun,bySky;
-  waterLight(behind,glowView(v,n),log(waterLost().rgb),bySun,bySky);
+  vec4 look=glowView(v,n),lost=waterLost();
+  waterLight(behind,look,log(lost.rgb),bySun,bySky);
+  if(crestAir>0.){ // against more particles, bubbles count for less
+    vec3 sunAir,skyAir;
+    airLight(airy,look,log(lost.rgb),sunAir,skyAir);
+    bySun+=sunAir/lost.a;bySky+=skyAir/lost.a;
+  }
   vec3 sunny=clamp(simSun()*max(sun().y,0.)/max(simCamera(seaLight()),vec3(1e-9)),0.,1.);
   return light*mix(vec3(1.),sunny*bySun+(1.-sunny)*bySky,strength);
 }
