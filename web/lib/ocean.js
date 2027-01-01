@@ -652,7 +652,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
       gl.clear(gl.COLOR_BUFFER_BIT)
     }
     stage?.('Water surface', params)
-    params.charted = low ? 1 : 0
+    params.charted = low ? Math.min(1, (14 - params.height) / 3) : 0 // from higher up, waves hide little of the sea
     params.chart = chart.tex
     if (low) {
       draw(chartHeights, heights)

@@ -75,18 +75,21 @@ float waveSun(){
 }
 vec3 bodyLight(){return bodyColor*clamp(simCamera(seaLight())*simBody,0.,8.);}
 // The water body where waves change how much light comes out of it, and in which colour.
-// The measured colour is that of a level sea. From it follows how much each colour loses per
-// metre, if the water scatters light like a clear ocean.
+// The measured colour is that of a level sea. From it follows how much each colour loses per metre.
 vec4 glowView(vec3 v,vec3 n){ // inside the water: where the eye looks, against the sun and down; the sun
   vec3 s=waterSun(),w=refract(v,dot(n,v)<-.02?n:normalize(n-v*(dot(n,v)+.02)),1./WATER),down=-refract(-s,vec3(0.,1.,0.),1./WATER);
   return vec4(dot(w,down),-w.y,down.y,dot(n,s));
 }
+vec4 waterLost(){ // per metre, and how many times more particles than a clear ocean holds
+  vec3 lost=.00029/max(bodyColor*simBody*PI,vec3(1e-6)),few=vec3(.3,.05,.015)/lost; // pure water
+  float more=max(1.,max(few.r,max(few.g,few.b)));
+  return vec4(clamp(lost*more,.02,2.),more);
+}
 vec3 bodyLight(vec3 v,vec3 n,float strength){
   vec3 light=bodyLight();
   if(strength<=0.)return light;
-  vec3 lost=clamp(.00056/max(bodyColor*simBody*PI,vec3(1e-6)),.02,2.);
   vec3 bySun,bySky;
-  waterLight(behind,glowView(v,n),log(lost),bySun,bySky);
+  waterLight(behind,glowView(v,n),log(waterLost().rgb),bySun,bySky);
   vec3 sunny=clamp(simSun()*max(sun().y,0.)/max(simCamera(seaLight()),vec3(1e-9)),0.,1.);
   return light*mix(vec3(1.),sunny*bySun+(1.-sunny)*bySky,strength);
 }
