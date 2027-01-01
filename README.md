@@ -168,7 +168,7 @@ On cloud presets it had not seen, its sunlight was off by 26 to 34% of the mean.
 
 ### How light moves through the waves
 
-`bodyColor` is the light that a level sea sends back. Waves change it: they are bright where the sun stands behind them, and dark in the shade of others. [chart.glsl](web/lib/chart.glsl) draws the sea around the eye from above, with the sunlight that enters it. For each corner of the mesh, `lightBehind` in [mesh.glsl](web/lib/mesh.glsl) follows the bent line of sight into the water and adds up light that was scattered once. [glow.glsl](web/lib/glow.glsl) turns that into the light a path tracer finds, with a network of 117 numbers for each pixel. How much each colour loses per metre follows from `bodyColor`, so any colour works. The effect fades out between 31 and 63 m from the eye, and between 11 and 14 m above the sea. Beyond that, `bodyColor` stays as it is.
+`bodyColor` is the light that a level sea sends back. Waves change it: they are bright where the sun stands behind them, and dark in the shade of others. [chart.glsl](web/lib/chart.glsl) draws the sea around the eye from above, with the sunlight that enters it. For each corner of the mesh, `lightBehind` in [mesh.glsl](web/lib/mesh.glsl) follows the bent line of sight into the water and adds up light that was scattered once. Where the line reaches the back of a crest, the surface mirrors it down again. [glow.glsl](web/lib/glow.glsl) turns that into the light a path tracer finds, with a network of 117 numbers for each pixel. How much each colour loses per metre follows from `bodyColor`, so any colour works. The effect fades out between 31 and 63 m from the eye, and between 11 and 14 m above the sea. Beyond that, `bodyColor` stays as it is.
 
 `crestAir` puts bubbles under steep crests, from 0 for none to 1 for dense white water. They hang where the waves press the surface together, and thin out within half a metre of depth. A calm sea has none. Only the scene `backlit` starts with some. Sunlight mostly passes them straight ahead, so a crest lights up when the sun stands low behind it. A second network of the same size adds their light to that of the clear water.
 
@@ -181,9 +181,9 @@ python offline/train-water.py data/glow           # write web/lib/glow.glsl
 python offline/train-water.py data/glow --bubbles # only the network for the bubbles
 ```
 
-On seas it had not seen, its error was half that of a level sea. The formula it replaced was no better than a level sea. It leaves out sunlight that passes through a thin crest without being scattered.
+On seas it had not seen, its error was about half that of a level sea. The formula it replaced was no better than a level sea. It leaves out sunlight that passes through a thin crest without being scattered. Of the 800 seas, the 320 steep ones only teach the second network: with them, the first one got worse in all the others.
 
-Waves gather sunlight into lines too fine for the mesh, and bubbles light up along them, so the second network was judged by averages over 64 points that expect about the same light. On unseen seas it took away 36 to 51% of the error of leaving the bubbles out in clear water, and 22 to 25% in murky water. It misses the brightest lines, so the brightest crests come out about half as bright as the traced ones.
+Waves gather sunlight into lines too fine for the mesh, and bubbles light up along them, so the second network was judged by averages over 64 points that expect about the same light. On unseen seas it took away 40 to 45% of the error of leaving the bubbles out in clear water, and 23 to 25% in murky water. It misses the brightest lines, so the brightest crests come out about half as bright as the traced ones.
 
 ### Boats
 
