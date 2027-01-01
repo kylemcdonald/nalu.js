@@ -68,8 +68,14 @@ void main(){
   frag=vec4(h,c>0.?c*enters(c)*clamp(open,0.,1.):0.,slope);
   air=0.;
   if(crestAir>0.){
-    vec2 d=vec2(max(.5*AIR_WIDE,chartCell(at,CELLS)),0.);
-    air=airIn(carried(at-d).xz,carried(at+d).xz,carried(at-d.yx).xz,carried(at+d.yx).xz,2.*d.x);
+    // Sharp crests are narrower than the far cells: average over each, or the air breaks up into spots.
+    float cell=chartCell(at,CELLS);
+    vec2 d=vec2(max(.5*AIR_WIDE,.5*cell),0.);
+    for(int i=0;i<9;i++){
+      ivec2 k=ivec2(i%3,i/3)-1;
+      vec2 q=at+.7*cell*vec2(k);
+      air+=float((2-abs(k.x))*(2-abs(k.y)))/16.*airIn(carried(q-d).xz,carried(q+d).xz,carried(q-d.yx).xz,carried(q+d.yx).xz,2.*d.x);
+    }
   }
 }
 #endif

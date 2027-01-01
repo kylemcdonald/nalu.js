@@ -183,7 +183,7 @@ python offline/train-water.py data/glow --bubbles # only the network for the bub
 
 On seas it had not seen, its error was half that of a level sea. The formula it replaced was no better than a level sea. It leaves out sunlight that passes through a thin crest without being scattered.
 
-Waves gather sunlight into lines too fine for the mesh, and bubbles light up along them, so the second network was judged by averages over 64 points that expect about the same light. On unseen seas it took away 31 to 46% of the error of leaving the bubbles out in clear water, and about 16% in murky water. It misses the brightest lines, so the crests in the steepest seas come out darker than the traced ones.
+Waves gather sunlight into lines too fine for the mesh, and bubbles light up along them, so the second network was judged by averages over 64 points that expect about the same light. On unseen seas it took away 36 to 51% of the error of leaving the bubbles out in clear water, and 22 to 25% in murky water. It misses the brightest lines, so the brightest crests come out about half as bright as the traced ones.
 
 ### Boats
 
