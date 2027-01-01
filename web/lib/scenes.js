@@ -41,10 +41,11 @@ function backlit() {
   const scene = preset('boats')
   Object.assign(scene, {
     name: 'backlit', capeDory: false, followBoat: false,
-    camera: { pos: [0, -22], yaw: -1.858, pitch: pitch.backlit, height: 0.66 }, focal: 845,
-    swell: 0.12, wavelength: 12, swellWidth: 0.3, swellHeading: 43.3, swellSpread: 0.06, swellSharp: 0.77,
+    camera: { pos: [0, -22], yaw: -1.858, pitch: pitch.backlit, height: 1.1 }, focal: 845,
+    swell: 0.13, wavelength: 12, swellWidth: 0.3, swellHeading: 43.3, swellSpread: 0.06, swellSharp: 0.95,
     waves: 0.097, peak: 3.62, crestFocus: 0.74, chop: 1.45, ripples: 0.07, capillaryStrength: 0.03,
-    bodyColor: [0.0002, 0.0085, 0.016], baseRoughness2: 0.002, crestAir: 0.6,
+    waveEpoch: scene.waveEpoch + 757, // starts as a set of high waves comes in
+    bodyColor: [0.0002, 0.0085, 0.016], baseRoughness2: 0.002, crestAir: 0.7,
   })
   Object.assign(scene.sim, { haze: 0.03, glare: 0.0002, lowCover: 0.6, exposure: -4.8 })
   setSky(scene.sim, 'sunElevation', 7.2)
