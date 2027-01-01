@@ -166,6 +166,20 @@ python offline/train.py data/scatter           # write web/lib/sky-scatter.glsl
 
 On cloud presets it had not seen, its sunlight was off by 26 to 34% of the mean. The formula it replaced was off by 50 to 69% after matching its brightness, and was otherwise more than twice too bright.
 
+### How light moves through the waves
+
+`bodyColor` is the light that a level sea sends back. Waves change it: they are bright where the sun stands behind them, and dark in the shade of others. [chart.glsl](web/lib/chart.glsl) draws the sea around the eye from above, with the sunlight that enters it. For each corner of the mesh, `lightBehind` in [mesh.glsl](web/lib/mesh.glsl) follows the bent line of sight into the water and adds up light that was scattered once. [glow.glsl](web/lib/glow.glsl) turns that into the light a path tracer finds, with a network of 117 numbers for each pixel. How much each colour loses per metre follows from `bodyColor`, so any colour works. The effect fades out between 31 and 63 m from the eye, and between 11 and 14 m above the sea. Beyond that, `bodyColor` stays as it is.
+
+The network learned from paths traced under the waves this library draws. [water.glsl](offline/water.glsl) calls the same `heave` and the same inputs. To train it again after changing the waves or the inputs, start the demo and run these commands, with the same tools as for the clouds.
+
+```sh
+node offline/water.mjs http://localhost:8791/ data/glow
+python offline/train-water.py data/glow --study   # test on seas left out of the training
+python offline/train-water.py data/glow           # write web/lib/glow.glsl
+```
+
+On seas it had not seen, its error was half that of a level sea. The formula it replaced was no better than a level sea. It leaves out sunlight that passes through a thin crest without being scattered, and bubbles.
+
 ### Boats
 
 `createScene('boats')` starts with the Cape Dory and a following camera. Switch hulls by changing `capeDory` and `motorBoat`. You can also enable either boat on another sea. Water-only scenes skip the hull and wake buffers.

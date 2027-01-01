@@ -15,8 +15,8 @@ uniform sampler2D chart;
 // Here the sun comes in where the chart says, so a wave lights up from the far side.
 const vec2 MURKY=vec2(.06,.4); // what is lost per metre
 vec4 lightBehind(vec3 v){
-  float range=length(v),near=charted*(1.-smoothstep(.45*CHART,.9*CHART,range));
-  if(near<=0.)return vec4(0.);
+  float range=length(v),near=1.-smoothstep(.45*CHART,.9*CHART,range);
+  if(charted<=0.||near<=0.)return vec4(0.);
   v/=range;
   vec2 at=v.xz*range;
   vec4 here=textureLod(chart,chartPlace(at),0.);

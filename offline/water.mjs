@@ -62,7 +62,7 @@ export async function open(url) {
       const text = await r.text()
       if (!text.includes(mark)) throw Error('water.glsl has changed')
       return new Response(text.replace('void shade(){', 'uniform float teach;\nvoid shade(){').replace(mark, mark + `
-  relief=teach<.5?vec4(view,charted*edge):teach<1.5?vec4(-n.xz/n.y,spread):teach<2.5?behind:glowView(v,n);\n`))
+  relief=teach<.5?vec4(view,edge):teach<1.5?vec4(-n.xz/n.y,spread):teach<2.5?behind:glowView(v,n);\n`))
     }
     const { createOcean, createScene } = await import('./nalu.js'), { N } = await import('./spectrum.js')
     const canvas = document.createElement('canvas'), ocean = await createOcean(canvas, { geometry: true }), gl = ocean.gl
@@ -176,10 +176,9 @@ export async function open(url) {
       }
       return { scene, render }
     }
-    window.ocean_ = () => ocean; window.known_ = () => known; window.survey2 = (h, x) => { const k = known; known = { ...k, sunH: h, sunX: x }; const v = survey(); known = k; return v }
     window.survey = (calm = 0) => {
       gl.disable(gl.BLEND)
-      const values = { ...known, wide: WIDE, points: POINTS, murk, phaseMap, calm, charted: 1 }
+      const values = { ...known, wide: WIDE, points: POINTS, murk, phaseMap, calm }
       draw(programs.sea, tall, values)
       draw(programs.slopes, sea, { ...values, tallMap: tall.maps[0] })
       gl.bindTexture(gl.TEXTURE_2D, sea.maps[0])
@@ -187,7 +186,7 @@ export async function open(url) {
       draw(programs.rough, one, { ...values, seaMap: sea.maps[0] })
       const [all, held] = pixels(one), rough = Math.min(0.1, Math.max(0.0012, all - held)), { sunX, sunH } = known
       const up = Math.max(Math.sin(sunH), 0.03), flat = Math.cos(sunH), k = 1 / Math.hypot(up, flat)
-      return { ...values, seaMap: sea.maps[0], rough, steep: all, ...lobe([Math.sin(sunX) * flat * k, up * k, Math.cos(sunX) * flat * k], rough + held) }
+      return { ...values, seaMap: sea.maps[0], rough, ...lobe([Math.sin(sunX) * flat * k, up * k, Math.cos(sunX) * flat * k], rough + held) }
     }
     // Radiance from the water at these points, in two halves of the paths to tell the noise:
     // four kinds of water under the sun, the same under an even sky.

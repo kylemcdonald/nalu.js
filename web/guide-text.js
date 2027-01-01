@@ -144,9 +144,9 @@ export const chapters = [
         'How the simulator picks a color',
         `<p>All light is added in linear units, then passed through the response curve measured for the camera that filmed the shot.</p>
       <p><b>Mirrored sky.</b> A pixel covers many slopes. The shader averages the reflected sky over their spread along the line of sight. Each slope counts by the area it shows the eye. Slopes tilted away hide behind those tilted towards you, so distant water shows more of its near faces.</p>
-      <p><b>Water body.</b> What is not reflected enters the water. A single color per shot stands for the light scattered back up.</p>
+      <p><b>Water body.</b> What is not reflected enters the water. A single color per shot stands for the light that a level sea scatters back up. Near the eye, a small network brightens waves with the sun behind them and darkens those in the shade.</p>
       <p><b>Sun and air.</b> The sun is mirrored by the same slopes. Haze mixes in the horizon’s light with distance.</p>
-      <p><b>Look for</b> a wrong sky before a wrong wave. The camera sees only part of the sky it mirrors, and the rest is a computed one. The renderer does not trace light through a scattering water volume.</p>`,
+      <p><b>Look for</b> a wrong sky before a wrong wave. The camera sees only part of the sky it mirrors, and the rest is a computed one. The renderer does not trace light through the water. The network learned from paths that were traced in advance.</p>`,
       ],
     ],
     code: [
