@@ -3,7 +3,7 @@ import { skyDefaults } from './sky-presets.js'
 import { setSky } from './sky-place.js'
 
 // Keep the analyzer's Sailing calibration intact for both hulls.
-export const sceneNames = Object.freeze(['daytime', 'sunset', 'cloudy', 'boats'])
+export const sceneNames = Object.freeze(['daytime', 'sunset', 'cloudy', 'boats', 'backlit'])
 export const skyNames = Object.freeze({
   noon: 'Noon cirrus',
   afternoon: 'Sun through ice',
@@ -13,9 +13,10 @@ export const skyNames = Object.freeze({
   dusk: 'Sunset',
 })
 
-const pitch = { daytime: -0.009, sunset: -0.082, cloudy: -0.124, boats: -0.35 }
+const pitch = { daytime: -0.009, sunset: -0.082, cloudy: -0.124, boats: -0.35, backlit: 0.08 }
 const neutral = { lowGain: 1, lowTint: [1, 1, 1], midGain: 1, midTint: [1, 1, 1], zenithTint: [1, 1, 1] }
 function preset(name) {
+  if (name === 'backlit') return backlit()
   const boats = name === 'boats'
   const { height, sim, mirror, ...water } = calibration[boats ? 'sailing' : name]
   return {
@@ -34,6 +35,20 @@ function preset(name) {
     mirror,
     sim: { ...skyDefaults, ...weather[sim.sky], ...sim },
   }
+}
+// A low sun behind a steep swell with bubbles in its crests. No film was measured for this one.
+function backlit() {
+  const scene = preset('boats')
+  Object.assign(scene, {
+    name: 'backlit', capeDory: false, followBoat: false,
+    camera: { pos: [0, -22], yaw: -1.858, pitch: pitch.backlit, height: 0.66 }, focal: 845,
+    swell: 0.12, wavelength: 12, swellWidth: 0.3, swellHeading: 43.3, swellSpread: 0.06, swellSharp: 0.77,
+    waves: 0.097, peak: 3.62, crestFocus: 0.74, chop: 1.45, ripples: 0.07, capillaryStrength: 0.03,
+    bodyColor: [0.0002, 0.0085, 0.016], baseRoughness2: 0.002, crestAir: 0.6,
+  })
+  Object.assign(scene.sim, { haze: 0.03, glare: 0.0002, lowCover: 0.6, exposure: -4.8 })
+  setSky(scene.sim, 'sunElevation', 7.2)
+  return scene
 }
 export const presets = Object.fromEntries(sceneNames.map((name) => [name, preset(name)]))
 

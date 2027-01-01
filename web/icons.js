@@ -10,6 +10,7 @@ const icons = {
   expand: '<path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/>',
   shrink: '<path d="M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6"/>',
   eye: '<path d="M1.5 12S5 5 12 5s10.5 7 10.5 7S19 19 12 19 1.5 12 1.5 12Z"/><circle cx="12" cy="12" r="3"/>',
+  crest: '<path d="M2 19c5 0 6-9 12-9 4 0 5 3 4 5-1-1-4-1-4 1 0 2 3 3 8 3M19 2v2m-4.5-.5 1 1.7m8-1.7-1 1.7M16.5 7.5a2.5 2.5 0 0 1 5 0"/>',
   reset: '<path d="M3.5 4v6h6m-6 0a8.5 8.5 0 1 1 1.6 7"/>',
 }
 export const icon = (name) =>
