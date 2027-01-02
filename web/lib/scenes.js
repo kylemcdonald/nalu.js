@@ -28,7 +28,7 @@ function preset(name) {
     heel: 0, immersion: 0.235, foam: 1.06, foamLifetime: 3.2,
     wakeWidth: 1, wakeHeight: 1, wakeTurbulence: 1, breaking: 0.82,
     exposure: 1, glow: 1, blur: 0, lensBlur: 0, vignette: 1, displayHlg: 0,
-    crestAir: 0, debugView: 0, debugRange: 0.25,
+    crestAir: 0, lightReach: 70, debugView: 0, debugRange: 0.25,
     ...water,
     bodyColor: mirror.bodyColor ?? water.bodyColor,
     baseRoughness2: mirror.baseRoughness2 ?? water.baseRoughness2,
@@ -46,6 +46,7 @@ function backlit() {
     waves: 0.097, peak: 3.62, crestFocus: 0.74, chop: 1.45, ripples: 0.07, capillaryStrength: 0.03,
     waveEpoch: scene.waveEpoch + 757, // starts as a set of high waves comes in
     bodyColor: [0.0002, 0.0085, 0.016], baseRoughness2: 0.002, crestAir: 0.7,
+    lightReach: 150, // the waves stand higher than the horizon, so the far ones show
   })
   Object.assign(scene.sim, { haze: 0.03, glare: 0.0002, lowCover: 0.6, exposure: -4.8 })
   setSky(scene.sim, 'sunElevation', 7.2)

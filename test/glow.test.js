@@ -107,3 +107,33 @@ test('bubbles light up steep crests and leave a calm sea as it was', { skip: !ur
     await browser.close()
   }
 })
+test('with a longer reach, distant crests light up too and the other scenes stay as they were', { skip: !url }, async () => {
+  const { chromium } = await import(process.env.PLAYWRIGHT_PATH || 'playwright')
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: process.env.CHROMIUM_FLAGS?.split(/\s+/) })
+  try {
+    const page = await browser.newPage()
+    await page.goto(new URL('lib/nalu.js', url).href)
+    const { far, back } = await page.evaluate(async () => {
+      const { createOcean, createScene } = await import('./nalu.js')
+      const canvas = Object.assign(document.createElement('canvas'), { width: 640, height: 360 }), ocean = await createOcean(canvas), { gl } = ocean
+      const draw = (name, t, set) => {
+        for (let i = 0; i < 3; i++) ocean.render(t, { ...createScene(name), seek: true, ...set })
+        const d = new Uint8Array(4 * 640 * 360)
+        gl.readPixels(0, 0, 640, 360, gl.RGBA, gl.UNSIGNED_BYTE, d)
+        return d
+      }
+      const first = draw('cloudy', 20), near = draw('backlit', 28, { lightReach: 70 }), wide = draw('backlit', 28)
+      let far = 0
+      for (let i = 1; i < near.length; i += 4) far += wide[i] - near[i] > 10
+      const again = draw('cloudy', 20, { lightReach: undefined })
+      let back = 0
+      for (let i = 0; i < first.length; i++) back = Math.max(back, Math.abs(first[i] - again[i]))
+      ocean.dispose()
+      return { far, back }
+    })
+    assert.ok(far > 500, `pixels of the distant crest that light up: ${far}`)
+    assert.ok(back <= 1, `the scene without the setting changes by ${back}`)
+  } finally {
+    await browser.close()
+  }
+})

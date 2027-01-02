@@ -133,8 +133,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
   leading?.provokingVertexWEBGL(leading.FIRST_VERTEX_CONVENTION_WEBGL)
   const corner = program('mesh')
   // How high the sea stands around the eye, and the sunlight that enters it.
-  const CELLS = 256
-  const chartHeights = program('chart', '', ['HEIGHTS', `CELLS ${CELLS}.`]), chartLight = program('chart', '', ['SUNLIGHT', `CELLS ${CELLS}.`])
+  const chartHeights = program('chart', '', ['HEIGHTS']), chartLight = program('chart', '', ['SUNLIGHT'])
   // The blur decodes some forty samples per pixel. One program for each camera curve, built
   // when a scene first blurs, spares it from choosing the curve for every sample.
   const blurs = new Map()
@@ -306,8 +305,16 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
   const trainMap = map(N, N, gl.RGBA16F, true, true)
   const longMaps = [0, 1, 2, 3].map(() => map(N, N, gl.RGBA16F, true, true))
   const longField = target(N, N, longMaps)
-  const heights = target(CELLS, CELLS, [map(CELLS, CELLS, gl.RGBA32F, false, false, false)])
-  const chart = target(CELLS, CELLS, [map(CELLS, CELLS), map(CELLS, CELLS, gl.R16F)])
+  const charts = new Map()
+  // The chart that reaches this many metres. A wider one has more points, and more of them far off.
+  function chartFor(reach) {
+    const cells = reach > 70 ? 512 : 256, fine = 0.389856 * (70 / reach) ** 1.25
+    if (!charts.has(cells)) charts.set(cells, {
+      heights: target(cells, cells, [map(cells, cells, gl.RGBA32F, false, false, false)]),
+      chart: target(cells, cells, [map(cells, cells), map(cells, cells, gl.R16F)]),
+    })
+    return { ...charts.get(cells), chartSize: [reach, fine, Math.asinh(reach * fine), cells] }
+  }
   const emptyWake = layers(1, 1, 2, gl.RGBA8).tex
   // Water-only users never allocate hull meshes, shadow maps, soundings or wake buffers.
   let vessel
@@ -653,8 +660,10 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     }
     stage?.('Water surface', params)
     params.charted = low ? Math.min(1, (14 - params.height) / 3) : 0 // from higher up, waves hide little of the sea
+    const { heights, chart, chartSize } = chartFor(Math.max(20, Math.min(200, p.lightReach ?? 70)))
     params.chart = chart.tex
     params.airMap = chart.maps[1]
+    params.chartSize = chartSize
     params.crestAir = p.crestAir ?? 0
     if (low) {
       draw(chartHeights, heights)

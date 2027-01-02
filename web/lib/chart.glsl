@@ -2,12 +2,14 @@
 // stands, how much sunlight goes in there, its slope, and the air under its crests. One unit of
 // light is the sun on a surface that faces it. mesh.glsl finds the light behind each wave with it.
 uniform float charted; // 1 where the eye is low enough for it
-const float CHART=70.,CURVE=27.2899; // half the width in metres, and sinh(4)
-vec2 chartPlace(vec2 at){return .5+.125*asinh(at*(CURVE/CHART));}
-vec2 chartPoint(vec2 uv){return (CHART/CURVE)*sinh(8.*uv-4.);}
-float chartCell(vec2 at,float cells){ // metres between its points
-  return 8.*CHART/(CURVE*cells)*sqrt(1.+dot(at,at)*sq(CURVE/CHART));
+// Half its width in metres, how much finer it is close by, asinh of both, and its points along a side.
+uniform vec4 chartSize;
+vec2 chartPlace(vec2 at){return .5+asinh(at*chartSize.y)/(2.*chartSize.z);}
+vec2 chartPoint(vec2 uv){return sinh(chartSize.z*(2.*uv-1.))/chartSize.y;}
+float chartCell(vec2 at){ // metres between its points
+  return 2.*chartSize.z/(chartSize.y*chartSize.w)*sqrt(1.+dot(at,at)*sq(chartSize.y));
 }
+float chartNear(float range){return 1.-smoothstep(.45*chartSize.x,.9*chartSize.x,range);}
 const float WATER=1.34; // refractive index
 float enters(float c){ // share of the light that goes in at this angle
   float t=sqrt(1.-(1.-c*c)/(WATER*WATER)),a=(c-WATER*t)/(c+WATER*t),b=(t-WATER*c)/(t+WATER*c);
@@ -29,8 +31,8 @@ float bubble(float c){return .0221/pow(1.7225-1.7*c,1.5);} // how they turn ligh
 #ifdef HEIGHTS
 out vec4 frag;
 void main(){
-  vec2 at=chartPoint(gl_FragCoord.xy/vec2(CELLS)),from=at;
-  float cell=chartCell(at,CELLS),lod=log2(.8*cell*float(N));
+  vec2 at=chartPoint(gl_FragCoord.xy/chartSize.w),from=at;
+  float cell=chartCell(at),lod=log2(.8*cell*float(N));
   vec3 to=vec3(0.);
   for(int i=0;i<4;i++){
     to=heave(from,length(from),cell,lod);
@@ -44,32 +46,32 @@ uniform sampler2D heights;
 layout(location=0) out vec4 frag;
 layout(location=1) out float air;
 vec3 carried(vec2 at){ // how far the waves moved the water that is here now
-  vec2 p=chartPlace(at)*CELLS-.5,f=fract(p);
-  ivec2 a=ivec2(floor(p)),top=ivec2(CELLS)-1;
+  vec2 p=chartPlace(at)*chartSize.w-.5,f=fract(p);
+  ivec2 a=ivec2(floor(p)),top=ivec2(chartSize.w)-1;
 #define TALL(x,y) texelFetch(heights,clamp(a+ivec2(x,y),ivec2(0),top),0).xyz
   return mix(mix(TALL(0,0),TALL(1,0),f.x),mix(TALL(0,1),TALL(1,1),f.x),f.y);
 }
 void main(){
-  ivec2 p=ivec2(gl_FragCoord.xy),top=ivec2(CELLS)-1,a=max(p-1,ivec2(0)),b=min(p+1,top);
-  vec2 at=chartPoint(gl_FragCoord.xy/vec2(CELLS)),wide=chartPoint((vec2(b)+.5)/CELLS)-chartPoint((vec2(a)+.5)/CELLS);
+  ivec2 p=ivec2(gl_FragCoord.xy),top=ivec2(chartSize.w)-1,a=max(p-1,ivec2(0)),b=min(p+1,top);
+  vec2 at=chartPoint(gl_FragCoord.xy/chartSize.w),wide=chartPoint((vec2(b)+.5)/chartSize.w)-chartPoint((vec2(a)+.5)/chartSize.w);
   float h=texelFetch(heights,p,0).y;
   vec2 slope=vec2(texelFetch(heights,ivec2(b.x,p.y),0).y-texelFetch(heights,ivec2(a.x,p.y),0).y,
     texelFetch(heights,ivec2(p.x,b.y),0).y-texelFetch(heights,ivec2(p.x,a.y),0).y)/wide;
   vec3 s=waterSun(),n=normalize(vec3(-slope.x,1.,-slope.y));
-  float c=max(0.,dot(n,s)),open=1.,t=chartCell(at,CELLS);
+  float c=max(0.,dot(n,s)),open=1.,t=chartCell(at);
   // Other waves stand before a low sun.
   float rise=s.y/length(s.xz);
   if(c>0.&&rise<1.5)for(int i=0;i<14;i++){
     t*=1.45;
     vec2 q=at+t*s.xz/length(s.xz);
     open=min(open,.5+(h+t*rise-carried(q).y)/(.04+.06*t));
-    if(open<=0.||max(abs(q.x),abs(q.y))>CHART)break;
+    if(open<=0.||max(abs(q.x),abs(q.y))>chartSize.x)break;
   }
   frag=vec4(h,c>0.?c*enters(c)*clamp(open,0.,1.):0.,slope);
   air=0.;
   if(crestAir>0.){
     // Sharp crests are narrower than the far cells: average over each, or the air breaks up into spots.
-    float cell=chartCell(at,CELLS);
+    float cell=chartCell(at);
     vec2 d=vec2(max(.5*AIR_WIDE,.5*cell),0.);
     for(int i=0;i<9;i++){
       ivec2 k=ivec2(i%3,i/3)-1;

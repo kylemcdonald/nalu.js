@@ -579,7 +579,7 @@ void shade(){
   variance+=.011*roughAir;
   // Backscatter from entrained air passes through the same refracting
   // interface as the body of the sea, under the reflected sky.
-  vec3 body=bodyLight(v,n,charted*(1.-smoothstep(.45*CHART,.9*CHART,range)));
+  vec3 body=bodyLight(v,n,charted*chartNear(range));
   float visible=waveSun();
 #ifdef WATER_ENVIRONMENT
   // Apply the scene shadow before the lens spreads bright sun glints.

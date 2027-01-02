@@ -17,7 +17,7 @@ uniform sampler2D chart,airMap;
 const vec2 MURKY=vec2(.06,.4); // what is lost per metre
 vec4 lightBehind(vec3 v,out vec4 airy){
   airy=vec4(0.);
-  float range=length(v),near=1.-smoothstep(.45*CHART,.9*CHART,range);
+  float range=length(v),near=chartNear(range);
   if(charted<=0.||near<=0.)return vec4(0.);
   v/=range;
   vec2 at=v.xz*range;
