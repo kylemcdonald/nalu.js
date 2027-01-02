@@ -675,6 +675,14 @@ void shade(){
   if(froth.air>0.)body=mix(body,bubbleLight()*vec3(.063,.183,.176),froth.air);
   float mirrored;
   vec3 lit=optical(v,n,spread,body,mirrored);
+  if(cloudShade>0.){
+    // Sunlit water can be greener than a screen can show. Shade would bring it back into range,
+    // where it looks brown. Take the color of the water in full sun and only its light from the shade.
+    float much=dot(lit,LUMA);
+    vec3 bright=(1.+(1.-frameLow.y)*frameShare)/max(shaded,vec3(1e-3))-1.;
+    vec3 clear=lit+body*bright*(1.-mirrored)*much/max(dot(body,LUMA),1e-9);
+    lit=clear*much/max(dot(clear,LUMA),1e-9);
+  }
   float sunSpot=0.;
   if(sunNow().g>0.){
     // Occlusion narrows the distribution of facets that can reflect

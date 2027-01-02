@@ -35,19 +35,22 @@ test('low clouds shade the sea from below and above them, and leave a clear sky 
         const scene = view(sky, high, pitch), plain = shoot(scene)
         scene.cloudShadows = 1
         const shaded = shoot(scene)
-        let darker = 0, most = 0
+        let darker = 0, most = 0, redder = 0
         for (let i = 0; i < plain.length; i += 4) {
           const step = plain[i + 1] - shaded[i + 1]
           darker += step > 12
           most = Math.max(most, Math.abs(step))
+          // Shade takes light away and leaves the color of the water.
+          if (step > 12) redder += shaded[i] - plain[i] > 12
         }
-        found[name] = { darker: darker / (width * height), most, error: gl.getError() }
+        found[name] = { darker: darker / (width * height), most, redder: redder / Math.max(1, darker), error: gl.getError() }
       }
       ocean.dispose()
       return found
     })
     for (const name of ['below', 'above']) {
       assert.ok(found[name].darker > 0.01 && found[name].darker < 0.5, `${name}: ${found[name].darker} of the picture in shade`)
+      assert.ok(found[name].redder < 0.05, `${name}: shade turns ${found[name].redder} of the water red`)
       assert.equal(found[name].error, 0)
     }
     assert.equal(found.clear.most, 0)
