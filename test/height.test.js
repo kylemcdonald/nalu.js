@@ -59,6 +59,32 @@ test('an eye in the way of the waves of a storm is lifted over them gently', () 
   assert.equal(rideOver(waves, { ...calm, height: 1.5, boat: [0, 0] }, 5, calm.waveEpoch, 0.9), 1.5)
 })
 
+test('an eye that travels with a boat is lifted over the crests further along its way', () => {
+  const scene = createScene('storm'), bands = strongest(spectrum(scene), scene), rad = Math.PI / 180
+  for (const course of [0.4, 2.5, 4.6]) {
+    const path = (t) => [7 * t * Math.sin(course), 7 * t * Math.cos(course)]
+    const eye = (t) => rideOver(bands, {
+      ...scene, height: 2, boat: path(t), swellAngle: scene.swellHeading * rad, trainAngle: scene.trainHeading * rad,
+    }, t, scene.waveEpoch, 0.9, path)
+    let last, speed, hardest = 0, closest = Infinity, looks, fresh = 0
+    for (let i = 0; i < 60 * 40; i++) {
+      const t = 90 + i / 60, now = eye(t)
+      closest = Math.min(closest, now - at(scene, bands, t, path(t)))
+      if (speed !== undefined) hardest = Math.max(hardest, Math.abs((now - last) * 60 - speed) * 60)
+      if (last !== undefined) speed = (now - last) * 60
+      if (looks) for (const [k, look] of bands.near.heights) fresh += looks.get(k) !== look
+      looks = bands.near.heights
+      last = now
+    }
+    assert.ok(closest > 0.3, `${closest} m from the water`)
+    assert.ok(hardest < 25, `${hardest} m/s²`)
+    assert.ok(fresh < 60 * 40 / 5, `${fresh} heights worked out for 2400 pictures`)
+    const there = eye(100)
+    eye(5000)
+    assert.ok(Math.abs(eye(100) - there) < 1e-9)
+  }
+})
+
 // Optional GPU check against a running demo server, as in layers.test.js.
 const url = process.env.NALU_BROWSER_URL
 test('the height worked out in the page is that of the drawn sea, right after a jump too', { skip: !url }, async () => {
@@ -112,6 +138,50 @@ test('the height worked out in the page is that of the drawn sea, right after a 
     // Where a high sea folds over, one place has several heights. The eye keeps 30 cm from all of them.
     for (const [name, t, gap] of apart) assert.ok(Math.abs(gap) < (name === 'storm' ? 0.2 : 0.06), `${name} at ${t} s is off by ${gap} m`)
     for (const [name, rms] of jumps) assert.ok(rms < 0.5, `${name} differs by ${rms} levels after a jump`)
+  } finally {
+    await browser.close()
+  }
+})
+
+test('no part of the view misses the sea, however high the waves of the wind are', { skip: !url }, async () => {
+  const { chromium } = await import(process.env.PLAYWRIGHT_PATH || 'playwright')
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH,
+    args: process.env.CHROMIUM_FLAGS?.split(/\s+/),
+  })
+  try {
+    const page = await browser.newPage()
+    await page.goto(new URL('lib/nalu.js', url).href)
+    const { holes, apart } = await page.evaluate(async () => {
+      const { createOcean, createScene } = await import('./nalu.js')
+      const ocean = await createOcean(document.createElement('canvas')), { gl } = ocean, size = { width: 480, height: 270 }, holes = []
+      const pixels = new Uint8Array(size.width * size.height * 4)
+      const seas = [[30, 4], [50, 7], [60, 5], [100, 12]].map(([peak, height]) => Object.assign(createScene('boats'), {
+        capeDory: false, followBoat: false, windSpeed: 16, focal: 900, waves: 0.111, peak, waveWidth: 0.78, direction: -58, swell: 0,
+        tiles: [14.4 * peak, 6.5, 16.7 * peak], camera: { pos: [0, 0], yaw: 0, pitch: -0.03, height },
+      }))
+      const storm = Object.assign(createScene('storm'), { rain: 0, lightning: 0 })
+      storm.camera.height = 2
+      for (const scene of [...seas, storm]) {
+        let black = 0
+        for (let t = 0; t < 120; t++) {
+          ocean.render(t, scene, size)
+          gl.readPixels(0, 0, size.width, size.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+          for (let i = 0; i < pixels.length; i += 4) black += pixels[i] + pixels[i + 1] + pixels[i + 2] < 12
+        }
+        holes.push(black)
+      }
+      // Without a boat there is none to follow.
+      let apart = 0
+      for (let t = 20; t < 60; t += 0.5) {
+        const [still, follows] = [false, true].map((followBoat) => ocean.render(t, { ...storm, followBoat }, { width: 64, height: 36 }).height)
+        apart = Math.max(apart, Math.abs(still - follows))
+      }
+      ocean.dispose()
+      return { holes, apart }
+    })
+    assert.deepEqual(holes, [0, 0, 0, 0, 0])
+    assert.equal(apart, 0)
   } finally {
     await browser.close()
   }

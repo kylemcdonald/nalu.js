@@ -666,13 +666,18 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
       under = seaUnder((primary.waves ??= strongest(primary.modes, p)), params)
       if (params.boatEnabled && params.height < under + FAR) under += wakeLift(t)
       else lift = null
-      params.height = rideOver(primary.waves, params, t, params.waveEpoch, 3 * CLOSEST)
+      // The crest to come is the one that stands further along the boat's way.
+      const path = p.followBoat && (p.capeDory || p.motorBoat) ? params.voyageAt : undefined
+      params.height = rideOver(primary.waves, params, t, params.waveEpoch, 3 * CLOSEST, path)
     }
     params.clearance = Math.max(CLOSEST, params.height - under)
     params.skim = low ? Math.min(1, Math.max(0, (9 - params.clearance) / 4)) : 0
     // The waves of a high sea stand all around an eye far over the water, too.
     if (low && rms > HIGH) params.skim = Math.max(params.skim, Math.min(1, (high - params.height) / 4))
     params.lowest = 3 * rms
+    // The sharper swell and wind waves are, the further they push the water sideways. For the wind
+    // that is 4.5 standard deviations and what crest.glsl adds to them at most.
+    params.lean = Math.max(3, 19.5 * rms * p.swellSharp, 4.5 * (1 + 0.62 * p.crestFocus) * p.chop * primary.crest[0])
     // Never under water, nor so close that the near plane cuts into it, whatever the caller asked for.
     if (low) params.height = Math.max(params.height, under + CLOSEST)
     if (hull) {

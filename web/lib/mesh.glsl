@@ -3,6 +3,7 @@ uniform float debugView;
 uniform float clearance; // the eye above the water right under it
 uniform float skim;      // 1 for a free camera close over the waves, which stand all around it
 uniform float lowest;    // how far the deepest troughs lie below the mean sea
+uniform float lean;      // how far waves reach into the view from outside
 // One pixel per corner of the mesh. sea.glsl draws its triangles from this and water.glsl
 // shades them, so a corner shared by six triangles is only worked out once.
 layout(location=0) out vec4 corner; // position from the eye, and the size of a mesh cell
@@ -73,9 +74,7 @@ void main(){
   vec2 yz=elevation(vec2(0.,mix(top,-350.,f)));
   float y=max(.04,-yz.x);
   // Close over the waves, lay the rows out from the water under the eye instead of the mean sea,
-  // and let them reach some metres past every side of the view: waves lean in from there,
-  // further the higher and sharper the swell.
-  float lean=max(3.,6.5*lowest*swellSharp);
+  // and let them reach some metres past every side of the view: waves lean in from there.
   float over=mix(height,clearance,skim);
   vec2 flat_=vec2(x,yz.y)*over/y;
   float spread=1.;

@@ -113,7 +113,7 @@ const turned = (a, x, z) => [Math.cos(a) * x + Math.sin(a) * z, Math.cos(a) * z 
 export const TALLEST = 6.5 // times the standard deviation of a sea; no focused crest reaches higher
 const roughness = (bands) => Math.sqrt(bands.reduce((sum, b) => sum + b.scale ** 2, 0))
 // The height of the sea at params.boat, as heave.glsl would carry it there. `rough` makes do with
-// the strongest waves.
+// the strongest waves until the last round.
 export function seaUnder(bands, params, rough = false) {
   const { swellAngle, swellSharp = 0, swellDrift = 0, drift = 0, chop = 0, rippleStrain = 0, advection = 0 } = params
   const [wind, ripples, swell, train] = [0, 1, 2, 4].map((c) => bands.find((b) => b.c === c))
@@ -122,7 +122,7 @@ export function seaUnder(bands, params, rough = false) {
   let x = X, z = Z, height = 0
   // Waves also move sideways, so look for the point of the sea that has been carried here.
   // In a high sea every wave counts for that too: it is steep enough to magnify what is missed.
-  const ROUNDS = rough ? 3 : 5, exact = rough ? 0 : roughness(bands) > HIGH ? 3 : 1
+  const ROUNDS = rough ? 3 : 5, exact = !rough && roughness(bands) > HIGH ? 3 : 1
   for (let i = 1; i <= ROUNDS; i++) {
     const part = (band) => (i <= ROUNDS - exact ? band.few : band.count)
     let sx = 0, sz = 0, px = x, pz = z
@@ -173,26 +173,29 @@ export function seaUnder(bands, params, rough = false) {
 // In a high sea a crest rises by metres within a moment. An eye in its way has to be lifted in
 // good time, and gently. The highest water within WINDOW beats of a moment is never below the
 // water at that moment, and neither is its average over as many beats. The average is smooth.
-// Heights are looked up at fixed moments, so every picture finds the same ones.
-const BEAT = 0.1, WINDOW = 9 // seconds; beats each way
+// Heights are looked up at fixed moments, so every picture finds the same ones. `path` says where
+// the eye is at a time, if it travels.
+const BEAT = 0.2, WINDOW = 5 // seconds; beats each way
 // What seaUnder() reads besides the waves, the time and the place.
 const SHAPE = ['swellAngle', 'swellSharp', 'swellDrift', 'drift', 'chop', 'crestFocus', 'rippleFocus', 'rippleChop',
   'rippleStrain', 'advection', 'trainAngle', 'trainSpread']
-export function rideOver(bands, params, t, waveEpoch, clear) {
+export function rideOver(bands, params, t, waveEpoch, clear, path = () => [0, 0]) {
   // Nothing to do in a calmer sea or over the highest crest.
   const rms = roughness(bands), { height } = params
   if (rms < HIGH || height > clear + TALLEST * rms) return height
-  const key = [params.boat, waveEpoch, ...SHAPE.map((name) => params[name])].join(), beat = t / BEAT, now = Math.floor(beat)
-  const known = bands.near?.key === key ? bands.near.heights : new Map()
+  const key = [waveEpoch, ...SHAPE.map((name) => params[name])].join(), beat = t / BEAT, now = Math.floor(beat)
+  const known = bands.near?.key === key ? bands.near.heights : new Map(), here = path(t)
   const heights = new Map(), over = []
   for (let k = now - 2 * WINDOW; k <= now + 1 + 2 * WINDOW; k++) {
-    let water = known.get(k)
-    if (water === undefined) {
+    // An eye that travels with a boat meets each crest further along its way.
+    const there = path(k * BEAT), boat = params.boat.map((x, i) => x - here[i] + there[i])
+    let look = known.get(k)
+    if (!look || Math.hypot(look.boat[0] - boat[0], look.boat[1] - boat[1]) > 0.01) {
       const { epoch, within } = epochOf(k * BEAT + waveEpoch)
-      water = seaUnder(bands, { ...params, epoch, seedTime: within }, true)
+      look = { boat, water: seaUnder(bands, { ...params, boat, epoch, seedTime: within }, true) }
     }
-    heights.set(k, water)
-    over.push(Math.max(height, water + clear))
+    heights.set(k, look)
+    over.push(Math.max(height, look.water + clear))
   }
   bands.near = { key, heights }
   let sum = 0, weights = 0
