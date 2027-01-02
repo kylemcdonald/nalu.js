@@ -30,20 +30,33 @@ void main(){frag=swept(capStep);}
 #else
 uniform sampler2DArray past;
 uniform int newest,moments;
-uniform float sinceNewest,capAge,capLimit,capLip,capSpread,capSwell,capDecay;
+uniform float capGrain,sinceNewest,capAge,capLimit,capLip,capSpread,capSwell,capDecay;
+// Once a crest breaks, it goes on below the limit that made it break, so its trail holds together.
+// How hard it pressed a little earlier is found where it then stood.
+float spilling(int i,float since,float own,vec2 at){
+  float most=own;
+  for(int j=1;j<4&&i+j<=moments;j++){
+    float ago=since+capStep*float(j-1);
+    most=max(most,textureLod(past,vec3(at-ago*capRun/tiles.x,(newest-i-j+1+2*moments)%moments),0.).r-.1*capSpread*ago/capStep);
+  }
+  return min(most,own+max(0.,capLimit-capLip));
+}
 // Strength that is left, its age times a weight, for the far sea the share of white water, and the
 // weight. Where foam lies next to clear water the age of the foam counts, or old foam gets a fresh rim.
 out vec4 frag;
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
+  vec2 here=gl_FragCoord.xy/float(N),drift=wander(here,capRun,capGrain)/tiles.x;
   // What came after the newest moment is read from the waves of now.
-  vec2 most=vec2(swept(sinceNewest),0.);
+  vec2 most=vec2(spilling(0,sinceNewest,swept(sinceNewest),here),0.);
   float life=capStep*float(moments-1);
   for(int i=0;i<moments;i++){
     float age=sinceNewest+capStep*float(i);
-    float left=texelFetch(past,ivec3(p,(newest-i+moments)%moments),0).r-capAge*age;
     // The last moments go out gently.
-    left-=2.*capSpread*sq(max(0.,age/life-.75)*4.);
+    vec2 from=here-age*drift;
+    float own=textureLod(past,vec3(from,(newest-i+moments)%moments),0.).r,lost=capAge*age+2.*capSpread*sq(max(0.,age/life-.75)*4.);
+    if(own+capLimit-capLip-lost<=most.x)continue;
+    float left=spilling(i+1,capStep,own,from)-lost;
     if(left>most.x)most=vec2(left,age);
   }
   float swells=sq(capSwell/capSpread),over=(most.x-capLimit)/capSpread,soft=sqrt(.03+.3*swells),aged=most.y/capDecay;

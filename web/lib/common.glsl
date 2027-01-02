@@ -96,10 +96,25 @@ float bell(float v){return exp(-v*v);}
 // The foam of a whitecap `aged` lifetimes after it broke, by how much of it is left: a dense
 // sheet like the crest itself, and the lace it drains to in a fraction of its life.
 vec2 drained(float left,float aged){return vec2(.62*sat(3.*left)*bell(.9*aged),1.4*left);}
+// The thinner old foam gets, the more of the water shows through it.
+float thinned(float aged){return .3+.7*exp(-2.5*aged);}
 // The share of the water that aeration() in froth.glsl turns white for a breaking crest and for
 // older foam of a given strength, measured from its pictures. Old foam is thin and pales.
 float whitened(float lip,float old,float aged){
-  return min(1.,.88*(1.-bell(lip))+.18*max(0.,old-.15)/(1.+aged));
+  return min(1.,.88*(1.-bell(lip))+.18*max(0.,old-.15)*thinned(aged));
+}
+// How fast the wind and eddies carry foam over the water at a place of the tile, in metres per
+// second. Lanes along the wind run faster and slower, which draws a patch out. Whole waves fit the
+// tile, and none of them squeezes the foam together.
+vec2 wander(vec2 uv,vec2 run,float grain){
+  float speed=length(run);
+  vec2 along=run/speed,u=vec2(0.);
+  for(int i=0;i<9;i++){
+    float a=2.4*float(i)+.3;
+    vec2 k=floor(tiles.x*grain*(.28+.045*float(i))*vec2(sin(a),cos(a))+.5),d=k/max(1.,length(k));
+    u+=(.008+.034*sq(1.-abs(dot(d,along))))*sin(6.2831853*dot(k,uv)+1.7*float(i*i))*vec2(-d.y,d.x);
+  }
+  return speed*(u+.04*along);
 }
 mat2 turn(float a){return mat2(cos(a),-sin(a),sin(a),cos(a));}
 // Swells travel in a separate, undistorted frame. A straight wavefront

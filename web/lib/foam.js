@@ -9,8 +9,7 @@ export function foamPast(gl, gpu, program, draw, swap) {
   const moment = program('foam', '', ['MOMENT']), gather = program('foam')
   const past = gpu.create('Texture'), t = gl.TEXTURE_2D_ARRAY
   gl.bindTexture(t, past)
-  gl.texParameteri(t, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-  gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+  gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
   gl.texStorage3D(t, 1, gl.R16F, N, N, MOMENTS)
   const layers = Array.from({ length: MOMENTS }, (_, i) => {
     const fb = gpu.create('Framebuffer')

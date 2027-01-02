@@ -54,8 +54,8 @@ export function whitecapState(p, pressed) {
   const heading = (p.direction * Math.PI) / 180 + 0.274, run = 0.8 * speed(pressed.length)
   // Once a crest has passed, its foam shrinks to a third in about 4 s (Monahan et al. 1982;
   // Randolph et al. 2017), in 1.4 to 4.8 s from sea to sea (Callaghan et al. 2012), and that of
-  // larger breakers lasts longer. Here it takes 1.6 s for waves of 5 m, 2.4 s for 18 m, 2.6 s for 60 m.
-  const period = pressed.length / speed(pressed.length), decay = Math.min(4.8, 1.4 + period)
+  // larger breakers lasts longer. Here it takes 1.5 s for waves of 5 m, 2.6 s for 18 m, 3.1 s for 60 m.
+  const period = pressed.length / speed(pressed.length), decay = Math.min(4.8, 1.8 + period)
   // Moments have to lie close enough that a crest only runs on from one to the next.
   const life = 3 * decay, step = Math.max(period / 9, life / (MOMENTS - 1)), moments = Math.min(MOMENTS, 1 + Math.ceil(life / step))
   return {
@@ -68,12 +68,12 @@ export function whitecapState(p, pressed) {
     // Crests break the less often the harder, e times for each `spread / rare` more. With a steady
     // loss of strength the area of the foam thus falls by the same share every second. Part of
     // the loss is left to the holes and the draining in froth.glsl.
-    capAge: spread / (1.6 * rare * decay),
+    capAge: spread / (2.3 * rare * decay),
     capDecay: decay,
     capStep: step,
     moments,
     // How finely foam is torn.
-    capGrain: Math.min(0.6, 1 / (0.16 * pressed.length)),
+    capGrain: Math.min(2, 1 / (0.16 * pressed.length)),
     capRun: [run * Math.sin(heading), run * Math.cos(heading)],
     capRunLong: speed(p.wavelength),
     capStreak: Math.min(1, Math.max(0, (p.windSpeed - 13) / 12)) * Math.min(1, p.whitecaps ?? 1),
