@@ -716,7 +716,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     draw(waterFor(params), view, {
       ...environment,
       triangles: triangles.tex, corners: corners.tex,
-      waterLayer: params.transmission ?? params.simLow ?? params.simLight,
+      waterLayer: params.transmission ?? (params.cloudShade && !params.aboveClouds ? params.cloudShadow : params.simLow) ?? params.simLight,
+      ...(params.cloudShade && params.aboveClouds && { slopeMicro: params.cloudShadow, capillaryStrength: 0 }),
     })
     if (inspect && !p.throughLens) {
       // Display the water shader's own RGB, before the photographic lens pass.

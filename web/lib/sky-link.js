@@ -82,7 +82,7 @@ export async function linkSky(gl, gpu, cumulus) {
         simIce: sky.iceMap.t,
         simShadow: sky.shadowMap.t, shadowOrigin: sky.shadowOrigin,
         transmission: sky.transmission?.t,
-        surfaceSpan: sky.transmission ? sky.surfaceSpan : 0,
+        surfaceSpan: sky.transmission ? sky.surfaceSpan : 0, cloudShade: 0, cloudBase: 0,
         simR, simG, simB, vivid: 1, simTurn: turn, rods: 0, simBody: [1, 1, 1], aboveClouds: false, highUp: 0, seaOnly: 0,
       }
     }
@@ -125,7 +125,9 @@ export async function linkSky(gl, gpu, cumulus) {
     gl.bindVertexArray(null)
     return {
       simScene: scene.t, simDome: sky.dome.t, simLight: sky.light.t, simLow: (sky.low ?? sky.light).t,
-      surfaceSpan: 0, shadowOrigin: [0, 0],
+      surfaceSpan: 0, shadowOrigin: sky.shadowDrift, cloudShadow: sky.shadowMap.t, cloudBase: s.lowBase,
+      // An even sheet above the low clouds leaves no beam for them to block.
+      cloudShade: s.low && s.lowCover > 0 && sunElevation > 0 && !(s.sheet && s.sheetDepth > 3) ? Math.min(1, p.cloudShadows ?? 0) : 0,
       simR, simG, simB, simTurn: turn,
       vivid: colour > 0 ? s.colour / colour : 1,
       rods: eye.rods,

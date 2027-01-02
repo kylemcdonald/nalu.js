@@ -68,6 +68,23 @@ uniform sampler2D waterLayer;
 uniform vec2 shadowOrigin;
 uniform float surfaceSpan;
 uniform bool aboveClouds;
+uniform float cloudBase; // km
+// The shadows of the low clouds, from the map that also darkens the air below them: the share of
+// sunlight that reaches the water directly, and with what the cloud scatters ahead into its own
+// shade. The rest of that spreads over kilometres and is part of the light of the sky.
+vec2 cloudedSun(float along){
+  vec3 s=sun();
+  vec2 at=turn(simTurn)*(view.xz*.001+s.xz/max(s.y,.03)*cloudBase);
+  vec2 st=(at-shadowOrigin)/160.+.5;
+  // The map ends 80 km away. Settle on its mean before that.
+  float last=smoothstep(.36,.48,max(abs(st.x-.5),abs(st.y-.5)));
+  float lod=mix(log2(max(1.,along*.0048)),8.,last);
+  // From above the clouds their picture takes the map's place, and the map that of the
+  // finest ripples, which nobody sees from there.
+  vec2 map=aboveClouds?textureLod(slopeMicro,st,lod).rg:textureLod(waterLayer,st,lod).rg;
+  float beam=mix(1.,map.g,cloudShade);
+  return vec2(beam,beam+(1.-beam)*.45/(1.+.115*map.r));
+}
 // Aerial mode composites the visible clouds later. Here the layer is
 // sunlight arriving at the sea, registered to the moving weather frame.
 float waveSun(){
@@ -100,7 +117,7 @@ vec3 bodyLight(vec3 v,vec3 n,float strength){
     airLight(airy,look,log(lost.rgb),sunAir,skyAir);
     bySun+=sunAir/lost.a;bySky+=skyAir/lost.a;
   }
-  vec3 sunny=clamp(simSun()*max(sun().y,0.)/max(simCamera(seaLight()),vec3(1e-9)),0.,1.);
+  vec3 sunny=clamp(simSun()*frameLow.x*max(sun().y,0.)/max(simCamera(seaLight()),vec3(1e-9)),0.,1.);
   return light*mix(vec3(1.),sunny*bySun+(1.-sunny)*bySky,strength);
 }
 vec3 optical(vec3 v,vec3 n,vec2 variance,vec3 body,out float mirrored){ // variance along the line of sight, and across
@@ -591,6 +608,13 @@ void shade(){
   // interface as the body of the sea, under the reflected sky.
   vec3 body=bodyLight(v,n,charted*chartNear(range));
   float visible=waveSun();
+  vec3 shaded=vec3(1.);
+  if(cloudShade>0.){
+    vec2 clouded=cloudedSun(span);
+    visible=clouded.x;
+    shaded=max(vec3(0.),1.+(clouded.y-frameLow.y)*frameShare);
+    body*=shaded;
+  }
 #ifdef WATER_ENVIRONMENT
   // Apply the scene shadow before the lens spreads bright sun glints.
   float sunAccess=environmentSun(view+vec3(boat.x,height,boat.y));
@@ -628,7 +652,8 @@ void shade(){
   if(right<1.)air+=(1.-right)*hazeLight(sunX-turned,wide);
   // Far above the sea the sky at eye level is not the one the water mirrors.
   if(highUp>0.)air=mix(air,levelLight(turned),highUp);
-  lit=mix(lit,air,thick);
+  // The last stretch of air before shaded water lies in shade too.
+  lit=mix(lit,air*mix(vec3(1.),shaded,min(1.,900./range)),thick);
   if(aboveClouds){vec4 low=textureLod(waterLayer,gl_FragCoord.xy/size,0.);lit=lit*low.a+simCamera(low.rgb);}
   vec3 col=255.*encode(lit);
   // Among or over clouds the sky at the horizon is not the one seen from the water, and mixing

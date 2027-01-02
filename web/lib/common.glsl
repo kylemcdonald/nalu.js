@@ -240,13 +240,16 @@ vec3 skyLight(float a,float e,float blur){
   return simCamera(textureLod(simDome,uv,max(0.,blur-2.3)).rgb);
 }
 vec3 sky(float a,float e,float blur){return encode(skyLight(a,e,blur));}
+uniform float cloudShade; // 1 where the water looks up the shadows of the low clouds
 #ifdef FRAME_LIGHT
 // The same for the whole picture: water.glsl's three vertices read them for every pixel.
 flat in vec3 frameSun,frameSea;
+flat in vec3 frameShare; // of the light on a level sea, what the sun gives where no low cloud stands before it
+flat in vec2 frameLow; // share of the sun that the low clouds let through: at the eye, and for kilometres around
 vec3 simSun(){return frameSun;}
 vec3 seaLight(){return frameSea;}
 #else
-vec3 simSun(){return simCamera(texelFetch(simLight,ivec2(0),0).rgb);}
+vec3 simSun(){vec4 s=texelFetch(simLight,ivec2(0),0);return simCamera(s.rgb*s.a);}
 vec3 seaLight(){return texelFetch(simLight,ivec2(1,0),0).rgb;}
 #endif
 // What the sun adds to a white surface facing it, as displayed light.

@@ -193,6 +193,10 @@ Nothing is stored from frame to frame. Crests break where wind waves and swell t
 
 Without wind this code is not part of the shader and takes no time.
 
+### Cloud shadows
+
+Set `scene.cloudShadows` to 1 and low clouds throw their shadows on the sea, instead of dimming all of its sunlight when one stands before the eye. It starts at 0. The shadows come from the map that already darkens the air below the clouds, with 208 m to a pixel, so they show best from a few hundred metres up and cost no measurable time. They settle on their average before the map ends, 80 km from the eye. With `separateClouds` the finer `transmission` map does this, and `cloudShadows` is not used.
+
 ### Boats
 
 `createScene('boats')` starts with the Cape Dory and a following camera. Switch hulls by changing `capeDory` and `motorBoat`. You can also enable either boat on another sea. Water-only scenes skip the hull and wake buffers.

@@ -742,6 +742,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     get deckTime() { return deckKey && deckTime },
     get projection() { return deckKey && projection },
     get shadowOrigin() { return shadowOrigin },
+    get shadowDrift() { return shared.shadowDrift ?? [0, 0] }, // the same, from the eye
     get transmission() { return transmission },
     surfaceSpan,
     // A still picture improves for a moment after a change.

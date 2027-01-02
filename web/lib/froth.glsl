@@ -103,7 +103,7 @@ vec3 bubbleLight(){return simCamera(seaLight())/PI;}
 // show the actual Fresnel reflection, sun glint and submerged bubbles.
 vec3 foamy(vec3 col,Froth froth,vec3 n,float sunlit,vec3 v,vec3 within){ // within: light that leaves the water under the foam
   vec3 beam=simSun()/PI;
-  vec3 sky=max(vec3(0.),bubbleLight()-beam*max(0.,sun().y));
+  vec3 sky=max(vec3(0.),bubbleLight()-beam*max(0.,sun().y)*frameLow.y);
   vec3 light=sky*(.8+.2*n.y)+beam*sunlit*max(0.,dot(n,sun()));
   light=(.81*light+.65*within)*froth.light; // a third of the light below passes the foam
   // Bubbles are small domes. Somewhere on each of them a spot mirrors the sun to the eye, and
@@ -143,6 +143,6 @@ vec3 churn(vec3 col,vec3 surfacePoint,Froth froth,vec3 n,vec3 reflected){
     col*=1.-.52*shadow-.28*(1.-sunlit)*smoothstep(.0,.28,sunH);
   }
   if(froth.cover==0.)return col;
-  return foamy(col,froth,n,sunlit,normalize(surfacePoint-vec3(boat.x,height,boat.y)),vec3(0.));
+  return foamy(col,froth,n,sunlit*frameLow.x,normalize(surfacePoint-vec3(boat.x,height,boat.y)),vec3(0.));
 }
 #endif

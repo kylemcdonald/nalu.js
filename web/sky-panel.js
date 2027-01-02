@@ -157,6 +157,11 @@ export function buildSky(container, p, onChange, rebuild) {
         if (title === 'Sun') linked.push(row)
         body.append(row)
       }
+      if (flag === 'low') {
+        const row = slider(['cloudShadows', 'Shadows on the sea', 0, 1, '', 2, , 'Seen best from a few hundred metres up'], p, onChange)
+        row.querySelector('input').disabled = !p.sim.low
+        body.append(row)
+      }
       container.append(body)
       if (title === 'Sun') {
         // The water's own share of the sun.

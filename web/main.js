@@ -19,7 +19,7 @@ const trips = {
 }
 const board = (scene, boat) => Object.assign(scene, trips[boat])
 const preset = name => {
-  const scene = { ...createScene(name), rate: 1, showBoat: true }
+  const scene = { ...createScene(name), rate: 1, showBoat: true, cloudShadows: 1 }
   return name === 'boats' ? board(scene, 'speedboat') : scene
 }
 const states = new Map(sceneNames.map((name) => [name, preset(name)]))

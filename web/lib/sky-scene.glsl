@@ -6,14 +6,18 @@ uniform float pixel,glare,glareWidth,disc;
 uniform float separate;
 uniform vec4 show; // 1 to include: clear sky and air, ice, sheet, low clouds
 const float DISC=6.79e-5; // solid angle of the sun, sr
-// How the beam from the sun fares on its way through the clouds to the eye.
-float beam(float width){
+// How the beam from the sun fares on its way to the eye, through the low clouds and through
+// those above them.
+float lowBeam(float width){
+  return show.w>0.&&lowCover>0.?shadowAt(sun.xz/max(sun.y,.03)*max(0.,lowBase-eye),.1+width).y:1.;
+}
+float highBeam(float width){
   float mu=max(sun.y,.03),v=1.;
   if(show.y>0.&&eye<iceHeight){vec2 q=sun.xz/mu*(iceHeight-eye);v*=exp(-iceAmount(q,.15+width)/max(sun.y,.12));}
   if(show.z>0.&&sheetDepth>0.)v*=exp(-sheetAmount(sun.xz/mu*sheetHeight,.1+width)/mu);
-  if(show.w>0.&&lowCover>0.)v*=shadowAt(sun.xz/mu*max(0.,lowBase-eye),.1+width).y;
   return v;
 }
+float beam(float width){return highBeam(width)*lowBeam(width);}
 // The moonless sky: starlight too faint to part into stars, and the glow of the high air,
 // which is brighter toward the horizon (van Rhijn), both seen through the air below.
 uniform sampler2D milkyWay;
@@ -83,17 +87,18 @@ vec3 overhead(bool level){
   return level?PI*total:exp(total);
 }
 // With separate layers the water shader tests sun visibility at each
-// wave. A shadow on the eye must never turn off the whole glitter path.
+// wave. A shadow on the eye must never turn off the whole glitter path. Without them the
+// share that passes the low clouds stands apart, so the water can look up its own.
 void main(){
   vec3 direct=sunlight(0.,sun.y);
   if(gl_FragCoord.x>3.){
     // The clear sky level with the eye, from the sun's bearing around to the far side.
     float a=PI*sq((gl_FragCoord.x-3.5)/8.)+atan(sun.x,sun.z);
     frag=vec4(clearSky(vec3(sin(a),.002,cos(a))),1.);
-  }else if(gl_FragCoord.x<1.)frag=vec4(separate>.5?direct:sunlight(eye,sun.y)*beam(0.),1.);
+  }else if(gl_FragCoord.x<1.)frag=separate>.5?vec4(direct,1.):vec4(sunlight(eye,sun.y)*highBeam(0.),lowBeam(0.));
   else if(gl_FragCoord.x>2.){
     frag=vec4(overhead(false),1.);
-  }else frag=vec4(direct*max(sun.y,0.)*(separate>.5?1.:beam(8.))+overhead(true),1.);
+  }else frag=vec4(direct*max(sun.y,0.)*(separate>.5?1.:beam(8.))+overhead(true),separate>.5?1.:lowBeam(8.));
 }
 #else
 void main(){
