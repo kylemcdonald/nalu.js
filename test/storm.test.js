@@ -25,6 +25,16 @@ test('lightning is rare, soft and the same for the same time, however much of it
     assert.ok(steepest < 0.35, 'it never lights up from one frame to the next')
   }
   assert.deepEqual(lightningAt(1234.5, 8), lightningAt(1234.5, 8))
+  // Most of it comes from one storm cell.
+  let near = 0, flashes = 0
+  for (let n = 0, last = -9; n < 36e4; n++) {
+    const t = n / 50, { strength, bearing } = lightningAt(t, 4, 90)
+    if (strength < 0.3 || t - last < 2) continue
+    last = t
+    flashes++
+    near += Math.abs(bearing - Math.PI / 2) < 0.4
+  }
+  assert.ok(flashes > 450 && flashes < 490 && near / flashes > 0.75 && near / flashes < 0.92, `${near} of ${flashes} from the cell`)
   assert.equal(lightningAt(1234.5, 0).strength, 0)
   assert.equal(lightningAt(1234.5).strength, 0)
 })

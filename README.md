@@ -201,7 +201,7 @@ Without wind this code is not part of the shader and takes no time.
 
 `scene.rain` is how many millimetres fall in an hour: 1 for drizzle, 10 for heavy rain, 50 for a downpour. Single drops fall before the eye, slanted by `windSpeed` along `direction`. Further out the rain only hides what lies behind it, as strongly as measured (Carbonneau and Wisely 1998), and hangs in shafts under the clouds. On the water each drop sends out a ring. From further away the rings show as a duller surface. [storm.js](web/lib/storm.js) has the formulas. No rain falls on an eye above the clouds. It does not dim the sun or the sky as the clouds of a real shower would, so pick a sky to match, such as `setWeather(scene, 'storm')`. With `separateClouds` rain hides the clear sky but not the clouds, which the page draws.
 
-`scene.lightning` is the number of flashes per minute, up to 12. They light distant clouds from within, and the sea mirrors them. They are soft, take about half a second and never come more than twice in any second. Nobody sees them who has asked their system for reduced motion. `flashesAllowed()` tells whether that is so, and `lightningAt(seconds, scene.lightning)` when and where it flashes, for thunder for example.
+`scene.lightning` is the number of flashes per minute, up to 12. They light distant clouds from within, and the sea mirrors them. Four in five come from a storm cell at `lightningHeading`, in degrees from +z. They are soft, take about half a second and never come more than twice in any second. Nobody sees them who has asked their system for reduced motion. `flashesAllowed()` tells whether that is so, and `lightningAt(seconds, scene.lightning, scene.lightningHeading)` when and where it flashes, for thunder for example.
 
 ### Cloud shadows
 

@@ -7,7 +7,7 @@ import { plainSky } from './scenes.js'
 import { lightningAt, flashesAllowed } from './storm.js'
 
 const rad = Math.PI / 180
-const FLASH = 0.7 // the brightest spot of the clouds in the strongest flash, as light in the picture
+const FLASH = 1.1 // the brightest spot of the clouds in the strongest flash, as light in the picture
 
 export async function linkSky(gl, gpu, cumulus) {
   const sky = await createSky(gl, gpu, { cumulus })
@@ -61,7 +61,7 @@ export async function linkSky(gl, gpu, cumulus) {
     }
     // Start the sky over after some weeks, before its drift grows too coarse for the shaders.
     const now = p.separateClouds ? p.simStart + t : (p.simStart + t) % 2 ** 22
-    const { strength, bearing, rise } = flashesAllowed() ? lightningAt(t, p.lightning) : { strength: 0 }
+    const { strength, bearing, rise } = flashesAllowed() ? lightningAt(t, p.lightning, p.lightningHeading) : { strength: 0 }
     const weather = (view.rain > 0 || strength > 0) && {
       rainAir: [view.rain > 0 ? view.rainFog : 0, s.low ? s.lowBase : s.sheet ? s.sheetHeight : 2],
       flash: strength > 0 ? [Math.sin(bearing) * Math.sqrt(1 - rise * rise), rise, Math.cos(bearing) * Math.sqrt(1 - rise * rise), strength * FLASH / 2 ** base.sim.exposure] : undefined,

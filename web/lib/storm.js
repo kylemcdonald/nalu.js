@@ -58,10 +58,10 @@ export function sprayState(p, t, pos, yaw, cover) {
 }
 
 // Sheet lightning in distant clouds: soft, and never more than two pulses in any second.
-// `rate` is flashes per minute. Returns how bright it is now, and where: a bearing in radians
-// and the sine of the height over the horizon.
+// `rate` is flashes per minute. Most come from one storm cell, `heading` degrees from +z. Returns
+// how bright it is now, and where: a bearing in radians and the sine of the height over the horizon.
 export const MOST_FLASHES = 12
-export function lightningAt(t, rate) {
+export function lightningAt(t, rate, heading = 0) {
   const none = { strength: 0, bearing: 0, rise: 0.2 }
   rate = Math.min(MOST_FLASHES, rate ?? 0)
   if (!(rate > 0)) return none
@@ -70,8 +70,10 @@ export function lightningAt(t, rate) {
   const pulse = (ago) => (ago <= 0 ? 0 : 2.08 * (1 - Math.exp(-ago / 0.05)) ** 2 * Math.exp(-ago / 0.22)) // 1 at its height
   // Every other one flares up once more.
   const again = chance(n, 1) < 0.5 ? (0.45 + 0.4 * chance(n, 2)) * pulse(ago - 0.5 - 0.4 * chance(n, 3)) : 0
-  const strength = (0.45 + 0.55 * chance(n, 4)) * (pulse(ago) + again)
-  return strength > 0.002 ? { strength, bearing: 2 * Math.PI * chance(n, 5), rise: 0.06 + 0.3 * chance(n, 6) } : none
+  const strength = (0.6 + 0.4 * chance(n, 4)) * (pulse(ago) + again)
+  // One in five flashes far from the cell.
+  const aside = chance(n, 5) < 0.2 ? 2 * Math.PI * chance(n, 7) : 0.35 * (chance(n, 7) + chance(n, 8) - 1)
+  return strength > 0.002 ? { strength, bearing: (heading * Math.PI) / 180 + aside, rise: 0.06 + 0.3 * chance(n, 6) } : none
 }
 // Someone who asked their system for less motion never sees it flash, whatever the page asks for.
 let calm

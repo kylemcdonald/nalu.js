@@ -41,7 +41,7 @@ function preset(name) {
     heel: 0, immersion: 0.235, foam: 1.06, foamLifetime: 3.2,
     wakeWidth: 1, wakeHeight: 1, wakeTurbulence: 1, breaking: 0.82,
     exposure: 1, glow: 1, blur: 0, lensBlur: 0, vignette: 1, displayHlg: 0,
-    windSpeed: 0, whitecaps: 1, spray: 1, cloudShadows: 0, rain: 0, lightning: 0,
+    windSpeed: 0, whitecaps: 1, spray: 1, cloudShadows: 0, rain: 0, lightning: 0, lightningHeading: 0,
     crestAir: 0, lightReach: 70, debugView: 0, debugRange: 0.25,
     ...water,
     bodyColor: mirror.bodyColor ?? water.bodyColor,
@@ -76,7 +76,7 @@ function storm() {
     waves: 0.14, peak: 11, waveWidth: 0.9, direction: -95, spread: 0.5, crossing: 0.35, crestFocus: 0.7, chop: 1,
     ripples: 0.06, rippleLength: 0.25, tail: 0.06, tailTilt: 0.1, tailCut: 0.06, capillaryStrength: 0.04,
     tiles: [97, 4.8, 401], waveEpoch: 50, bodyColor: [0.0016, 0.011, 0.0125], baseRoughness2: 0.012, glint: 0.3,
-    windSpeed: 21, rain: 6, lightning: 3, lightReach: 110, fogReach: 0.03,
+    windSpeed: 21, rain: 6, lightning: 4, lightningHeading: 4, lightReach: 110, fogReach: 0.03,
     sim: {
       ...skyDefaults, ...weather.storm, sky: 'storm', response: 4,
       exposure: -3.5, warmth: -0.42, tint: -0.03, colour: 0.85,
