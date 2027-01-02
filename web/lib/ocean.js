@@ -8,7 +8,7 @@ import { resources } from './resources.js'
 import { linkSky, underSky } from './sky-link.js'
 import { strongest, seaUnder, rideOver, TALLEST } from './surface.js'
 import { pressing, whitecapState } from './whitecaps.js'
-import { rainState, RAIN_BOXES, RAIN_AGAIN } from './storm.js'
+import { rainState, sprayState, RAIN_BOXES, RAIN_AGAIN, SPRAY_WIDE } from './storm.js'
 import { N, bandTiles, microTile, trainTile, epochOf, randomSequence, spectrum } from './spectrum.js'
 
 const SPAN = 2 ** 20 // metres
@@ -64,6 +64,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     'spray',
     'drops',
     'rain',
+    'breaker',
+    'spindrift',
     'packets',
     'rollers',
     'crossing',
@@ -93,7 +95,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     'in vec2 uv; uniform sampler2D source; out vec4 frag; void main(){frag=texture(source,uv);}'
   src.far = full.replace('0.,1.);', '1.,1.);')
   src.common += '\n' + src.wake
-  src.water = src.froth + src.chart + src.glow + src.water
+  src.water = '#ifdef WHITECAPS\n' + src.breaker + '#endif\n' + src.froth + src.chart + src.glow + src.water
   // Optional scene geometry replaces hull lighting on the open sea. Its
   // lookups can use the sampler slots otherwise occupied by the boat.
   if (waterEnvironment) src.water = '#define WATER_ENVIRONMENT\n' + waterEnvironment + '\n' + src.water
@@ -102,6 +104,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
   src.sea = src.skiff + src.sea
   src.mesh = src.skiff + src.heave + src.chart + src.mesh
   src.chart = src.heave + src.chart
+  src.blown = '#define SPRAY_VERTEX\n' + src.heave + src.breaker + src.spindrift
   function program(frag, vert = '', flags = []) {
     const p = gpu.create('Program')
     for (const type of [gl.VERTEX_SHADER, gl.FRAGMENT_SHADER]) {
@@ -157,7 +160,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     return waters.get(key)
   }
   waterFor({})
-  let falling // the program for the drops, built when the first rain falls
+  let falling, blowing // the programs for rain and spray, built when they are first seen
+  const blownSpray = () => blowing ??= program('spindrift', 'blown')
   const fallingDrops = () => falling ??= program('drops', 'rain')
   const air = program('air', 'far')
   const skyLink = await linkSky(gl, gpu, cumulus)
@@ -752,6 +756,19 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
       }
       gl.disable(gl.DEPTH_TEST)
     }
+    const blown = !debug && !inspect && params.height < 60 && sprayState(p, t, params.boat.map((x, i) => x + params.origin[i]), params.spin, params.capCover)
+    if (blown) {
+      stage?.('Spray')
+      const { grids, ...wind } = blown
+      gl.enable(gl.DEPTH_TEST)
+      gl.depthMask(false)
+      gl.enable(gl.BLEND)
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
+      for (const grid of grids) draw(blownSpray(), scene, { ...wind, ...grid }, { strips: SPRAY_WIDE ** 2, count: 4 })
+      gl.disable(gl.BLEND)
+      gl.depthMask(true)
+      gl.disable(gl.DEPTH_TEST)
+    }
     if (params.rain && !debug && !inspect) {
       stage?.('Rain')
       gl.enable(gl.DEPTH_TEST)
@@ -887,6 +904,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     if (p.motorBoat || p.capeDory) boatResources(p.motorBoat)
     waterFor({ ...whitecapState(p, [1, 1]), rain: p.rain })
     if (p.rain > 0) fallingDrops()
+    if (sprayState(p, 0, [0, 0], 0, 1)) blownSpray()
     if (p.rain > 0 || p.lightning > 0) skyLink.prepareStorm()
     await sea
   }

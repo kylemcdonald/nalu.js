@@ -119,7 +119,7 @@ export const chapters = [
       ],
       [
         'When a crest breaks',
-        `<p>The scenes shown here are calm. Give a scene wind in the simulator, or open Storm, and its crests turn white where swell and wind waves together squeeze the surface most. From 13 m/s the wind draws the foam out into streaks.</p>
+        `<p>The scenes shown here are calm. Give a scene wind in the simulator, or open Storm, and its crests turn white where swell and wind waves together squeeze the surface most. From 13 m/s the wind draws the foam out into streaks. Spray flies off the crests from 11 m/s.</p>
       <p><b>What was measured.</b> The share of the sea that is white at a given wind follows photographs taken from a ship. See ${whitecaps}. The first whitecaps show at 3.7 m/s, about 7 knots.</p>
       <p><b>Model choice.</b> The renderer sets a limit on the squeeze so that this share lies above it. It keeps no record of older foam. A crest moves on at a known speed, so the foam it left behind is found by looking ahead to where that crest stands now.</p>
       <p><b>Look for</b> foam that forms and fades with no change in the shape of the wave. Real breaking takes energy out of a crest and lowers it.</p>`,
@@ -130,7 +130,7 @@ export const chapters = [
       ['normal.glsl', 'float shape=', 'return texelFetch'],
       ['water.glsl', 'float compression=textureLod', 'A*=vec4'],
       ['heave.glsl', 'vec2 capillary=', 'offset+=ripple'],
-      ['froth.glsl', 'float breaker(', 'return 1./'],
+      ['breaker.glsl', 'float breaker(', 'return 1./'],
     ],
   },
   {

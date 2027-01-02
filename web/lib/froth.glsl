@@ -7,17 +7,10 @@ struct Froth{
 const Froth clearWater=Froth(vec2(0.),0.,0.,1.);
 
 #ifdef WHITECAPS
-// Crests that break in the wind. Nothing is stored: a crest that now stands some metres
-// downwind broke right here a moment ago, so its foam is found by looking that way.
-uniform float capLimit,capSpread,capLife,capRunLong,capStreak;
+// Nothing is stored: a crest that now stands some metres downwind broke right here a moment
+// ago, so its foam is found by looking that way.
+uniform float capLife,capRunLong,capStreak;
 uniform vec2 capRun; // metres per second, in the frame of the wind waves
-float breaker(vec2 world,vec2 swellPos,float lod,Untiled cells){
-  float mip=lod-log2(tiles.x);
-  float pressed=windField(dispMap0,world,mip,cells).w+textureLod(dispLong,swellPos/tiles.z,lod-log2(tiles.z)).w;
-  // Far away a pixel averages whole waves. What counts is the share of them past the limit.
-  float gone=smoothstep(.5,5.,mip);
-  return 1./(1.+exp(1.7*(capLimit-pressed)/(capSpread*sqrt(.02+gone*gone))));
-}
 // Foam of the breaking crest, and what earlier crests left.
 vec2 whitecaps(vec2 world,vec2 swellPos,float footprint,Untiled cells){
   float lod=log2(footprint*float(N));

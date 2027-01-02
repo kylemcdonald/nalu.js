@@ -61,6 +61,7 @@ const fields = [
     ['rippleStrain', 'Ripple compression', 0, 3.2, 0.01, (x) => x.toFixed(2)],
     ['windSpeed', 'Wind speed', 0, 30, 0.1, knots],
     ['whitecaps', 'Whitecaps', 0, 2, 0.01, pct],
+    ['spray', 'Spray', 0, 2, 0.01, pct],
     ['rain', 'Rain', 0, 60, 0.5, (x) => x.toFixed(x < 10 ? 1 : 0) + ' mm/h'],
     ['lightning', 'Lightning', 0, 12, 0.5, (x) => x.toFixed(1) + ' /min'],
   ],
@@ -177,6 +178,7 @@ export function buildOptions(container, tab, p, onChange, pickFocus, changeSpeed
     if (key === 'windSpeed')
       input.title = 'Breaks the crests into foam, from 7 knots up. The waves keep their own height.'
     if (key === 'whitecaps') input.title = 'Foam on breaking crests, as a share of what ships have measured in such a wind.'
+    if (key === 'spray') input.title = 'Torn off breaking crests, from a wind of 21 knots up.'
     if (key === 'rain') input.title = 'Drizzle is below 2 mm an hour, heavy rain above 8 and a downpour above 30.'
     if (key === 'lightning') {
       input.title = flashesAllowed() ? 'Soft flashes inside distant clouds.' : 'Off, because your system asks for reduced motion.'

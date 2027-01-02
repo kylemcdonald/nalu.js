@@ -191,7 +191,7 @@ Waves gather sunlight into lines too fine for the mesh, and bubbles light up alo
 
 Nothing is stored from frame to frame. Crests break where wind waves and swell together press the surface most. A crest that now stands a few metres downwind broke here a moment ago, so [froth.glsl](web/lib/froth.glsl) finds the foam it left by looking that way. Any time gives the same picture however you get there. Where a wave is smaller than a pixel, the share of it past the limit counts, so the far sea turns pale instead of losing its foam. Against a low sun, foam shines because each bubble mirrors the sun at a grazing angle, and because light comes through the crest from behind.
 
-Above 13 m/s the foam is drawn out into streaks along the wind.
+Above 13 m/s the foam is drawn out into streaks along the wind. From 11 m/s up, `spray` tears plumes and drops off the breaking crests and blows them ahead. It is 1 unless set, and 0 turns it off. Each plume in [spindrift.glsl](web/lib/spindrift.glsl) belongs to a place that runs along with the waves, so its crest is the one that stands there now. Spray shows from an eye lower than 60 m.
 
 Without wind this code is not part of the shader and takes no time.
 

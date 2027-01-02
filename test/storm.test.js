@@ -169,3 +169,66 @@ test('a storm looks the same after a jump, flashes only where allowed, and its p
     await browser.close()
   }
 })
+
+test('spray flies in a strong wind only, and hangs on the waves rather than on the clock', { skip: !url }, async () => {
+  const { chromium } = await import(process.env.PLAYWRIGHT_PATH || 'playwright')
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH,
+    args: process.env.CHROMIUM_FLAGS?.split(/\s+/),
+  })
+  try {
+    const page = await browser.newPage()
+    await page.goto(new URL('lib/nalu.js', url).href)
+    const found = await page.evaluate(async () => {
+      const { createOcean, createScene } = await import('./nalu.js')
+      const ocean = await createOcean(document.createElement('canvas')), { gl } = ocean
+      const width = 640, height = 360
+      const scene = Object.assign(createScene('storm'), { rain: 0, lightning: 0 })
+      Object.assign(scene.camera, { yaw: 1.9, pitch: -0.1, pos: [0, 0] })
+      const draw = (t, more = {}) => {
+        const view = { ...scene, ...more }
+        for (let i = 0; i < 2; i++) ocean.render(t, view, { width, height })
+        const pixels = new Uint8Array(width * height * 4)
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+        return pixels
+      }
+      const apart = (a, b) => {
+        let most = 0, touched = 0
+        for (let i = 0; i < a.length; i += 4) {
+          const d = Math.abs(a[i + 1] - b[i + 1])
+          most = Math.max(most, d)
+          touched += d > 4
+        }
+        return { most, share: touched / (a.length / 4) }
+      }
+      const t = 90, found = {}
+      found.gale = apart(draw(t), draw(t, { spray: 0 }))
+      found.breeze = apart(draw(t, { windSpeed: 9 }), draw(t, { windSpeed: 9, spray: 0 }))
+      // The same place reached another way, and the same moment after others.
+      const first = draw(t)
+      draw(4000)
+      draw(t + 0.5, { camera: { ...scene.camera, pos: [500, 300], yaw: 0 } })
+      found.again = apart(first, draw(t))
+      // A step of a metre takes the eye past places on the grid. The spray must not jump.
+      const only = (pos) => {
+        const camera = { ...scene.camera, pos }, a = draw(t, { camera }), b = draw(t, { camera, spray: 0 })
+        let sum = 0
+        for (let i = 0; i < a.length; i += 4) sum += a[i + 1] - b[i + 1]
+        return sum / 1000
+      }
+      found.steps = [0, 0.3, 0.6, 0.9, 1.2, 1.5].map((x) => only([x, 0]))
+      found.error = gl.getError()
+      ocean.dispose()
+      return found
+    })
+    assert.equal(found.error, 0)
+    assert.ok(found.gale.most > 20 && found.gale.share > 0.003 && found.gale.share < 0.2, JSON.stringify(found.gale))
+    // The clouds still gather a little detail from one picture to the next.
+    assert.ok(found.breeze.share < 0.0005, JSON.stringify(found.breeze))
+    assert.ok(found.again.share < 0.001, JSON.stringify(found.again))
+    const [low, high] = [Math.min(...found.steps), Math.max(...found.steps)]
+    assert.ok(low > 0.6 * high, `spray along a path: ${found.steps.map((x) => x.toFixed(1))}`)
+  } finally {
+    await browser.close()
+  }
+})

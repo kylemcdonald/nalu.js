@@ -36,6 +36,27 @@ export function rainState(p, height, pos) {
   }
 }
 
+// Spray that a gale tears off the crests. Puffs of it belong to places that run along with the
+// breaking waves, on two grids around the eye: a fine one and a wide one.
+export const SPRAY_GRIDS = [0.9, 2.4], SPRAY_WIDE = 96 // metres between places, and places to a side
+export function sprayState(p, t, pos, yaw, cover) {
+  const wind = p.windSpeed ?? 0, strength = Math.max(0, p.spray ?? 1) * Math.min(1, Math.max(0, (wind - 11) / 12))
+  if (!(strength > 0 && cover > 0)) return null
+  const heading = (p.direction * Math.PI) / 180, run = 0.8 * Math.sqrt((9.81 * p.peak) / (2 * Math.PI))
+  const along = [Math.sin(heading), Math.cos(heading)], ahead = [Math.sin(yaw), Math.cos(yaw)]
+  return {
+    sprayStrong: Math.min(1.5, strength),
+    sprayRun: along.map((x) => run * x),
+    sprayWind: along.map((x) => 0.75 * wind * x),
+    grids: SPRAY_GRIDS.map((sprayCell) => {
+      // Worked out here, where numbers hold long times and distances.
+      const eye = pos.map((x, i) => (x - run * along[i] * t) / sprayCell)
+      const corner = eye.map((x, i) => Math.floor(x + (0.42 * ahead[i] - 0.5) * SPRAY_WIDE))
+      return { sprayCell, sprayFrom: corner.map((x, i) => x - eye[i]), sprayCorner: corner.map((x) => x - 4096 * Math.floor(x / 4096)) }
+    }),
+  }
+}
+
 // Sheet lightning in distant clouds: soft, and never more than two pulses in any second.
 // `rate` is flashes per minute. Returns how bright it is now, and where: a bearing in radians
 // and the sine of the height over the horizon.
