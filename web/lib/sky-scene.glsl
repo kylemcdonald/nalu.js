@@ -25,6 +25,13 @@ float highBeam(float width){
   return v;
 }
 float beam(float width){return highBeam(width)*lowBeam(width);}
+// What comes through rain from the side of the sun has been scattered with light of the whole sky.
+vec3 rained(vec3 L){
+#ifdef STORM
+  L=mix(vec3(dot(L,vec3(.2126,.7152,.0722))),L,.25+.75*exp(-rainAir.x*max(0.,rainAir.y-eye)/max(sun.y,.03)));
+#endif
+  return L;
+}
 // The moonless sky: starlight too faint to part into stars, and the glow of the high air,
 // which is brighter toward the horizon (van Rhijn), both seen through the air below.
 uniform sampler2D milkyWay;
@@ -141,7 +148,7 @@ void main(){
     // The clear sky level with the eye, from the sun's bearing around to the far side.
     float a=PI*sq((gl_FragCoord.x-3.5)/8.)+atan(sun.x,sun.z);
     frag=vec4(clearSky(vec3(sin(a),.002,cos(a))),1.);
-  }else if(gl_FragCoord.x<1.)frag=separate>.5?vec4(direct,1.):vec4(sunlight(eye,sun.y)*highBeam(0.),lowBeam(0.));
+  }else if(gl_FragCoord.x<1.)frag=separate>.5?vec4(direct,1.):vec4(rained(sunlight(eye,sun.y)*highBeam(0.)),lowBeam(0.));
   else if(gl_FragCoord.x>2.){
     frag=vec4(overhead(false),1.);
   }else frag=vec4(direct*max(sun.y,0.)*(separate>.5?1.:beam(8.))+overhead(true),separate>.5?1.:lowBeam(8.));

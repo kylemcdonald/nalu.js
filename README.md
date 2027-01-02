@@ -78,7 +78,7 @@ Copy [web/lib](web/lib) into your static assets as a directory. Keep the shaders
 
 `seconds` can be any clock, including the time since 1970. Waves keep their exact phase however large it is. The sky starts over every 48 days, except with `separateClouds`.
 
-The camera can be anywhere. The sea repeats every 1,049 km along each axis, so positions stay as fine as they are near the origin. Boats are only drawn within 524 km of it. A scene with `waterEnvironment` or `separateClouds` keeps its own coordinates, so stay within a few hundred kilometres of the origin there. The eye stays at least 30 cm above the water.
+The camera can be anywhere. It never goes under a wave: in a high sea it is lifted over the crests that are about to reach it, smoothly and the same for the same time. The sea repeats every 1,049 km along each axis, so positions stay as fine as they are near the origin. Boats are only drawn within 524 km of it. A scene with `waterEnvironment` or `separateClouds` keeps its own coordinates, so stay within a few hundred kilometres of the origin there. The eye stays at least 30 cm above the water.
 
 A sky's exposure depends on the scene, the sky and the height of the sun, and not on what was drawn before. Adding haze or clouds changes how bright the picture is, as it would through a camera with fixed settings.
 
@@ -187,9 +187,11 @@ Waves gather sunlight into lines too fine for the mesh, and bubbles light up alo
 
 ### Wind and whitecaps
 
-`windSpeed` in metres per second breaks the crests into foam, from 3.7 m/s (7 knots) up. All scenes start at 0, without whitecaps, as in the recordings they come from. The waves keep the height you gave them, so raise `waves` and `swell` as well for a rough sea. `whitecaps` scales the share of the sea that is white. At 1 it follows what [Callaghan et al. (2008)](https://doi.org/10.1029/2008GL036165) measured from ships: 1% in 11 m/s and 5% in 20 m/s.
+`windSpeed` in metres per second breaks the crests into foam, from 3.7 m/s (7 knots) up. All scenes but Storm start at 0, without whitecaps, as in the recordings they come from. The waves keep the height you gave them, so raise `waves` and `swell` as well for a rough sea. `whitecaps` scales the share of the sea that is white. At 1 it follows what [Callaghan et al. (2008)](https://doi.org/10.1029/2008GL036165) measured from ships: 1% in 11 m/s and 5% in 20 m/s.
 
 Nothing is stored from frame to frame. Crests break where wind waves and swell together press the surface most. A crest that now stands a few metres downwind broke here a moment ago, so [froth.glsl](web/lib/froth.glsl) finds the foam it left by looking that way. Any time gives the same picture however you get there. Where a wave is smaller than a pixel, the share of it past the limit counts, so the far sea turns pale instead of losing its foam. Against a low sun, foam shines because each bubble mirrors the sun at a grazing angle, and because light comes through the crest from behind.
+
+Above 13 m/s the foam is drawn out into streaks along the wind.
 
 Without wind this code is not part of the shader and takes no time.
 

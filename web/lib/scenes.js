@@ -19,9 +19,9 @@ const weather = {
   storm: {
     air: true, ice: false, sheet: true, low: true,
     sunElevation: 17, sunAzimuth: 32, haze: 0.22, hazeForward: 0.7,
-    sheetDepth: 22, sheetVary: 1.5, sheetSize: 4.5, sheetBreak: 0.33, sheetHeight: 2.6, sheetWind: 14, sheetWindTo: -79,
+    sheetDepth: 22, sheetVary: 1.5, sheetSize: 4.5, sheetBreak: 0.33, sheetHeight: 2.6, sheetWind: 14, sheetWindTo: -95,
     lowBase: 0.5, lowThick: 0.8, lowCover: 0.8, lowCell: 2.2, lowTower: 0.7, lowDense: 30, lowSoft: 0.7, lowFray: 1.1,
-    lowBillow: 1.4, lowWisp: 0.6, lowPatch: 0.8, lowPatchSize: 14, lowWind: 17, lowWindTo: -79, lowLife: 18,
+    lowBillow: 1.4, lowWisp: 0.6, lowPatch: 0.8, lowPatchSize: 14, lowWind: 17, lowWindTo: -95, lowLife: 18,
   },
 }
 
@@ -71,12 +71,12 @@ function storm() {
   const scene = preset('boats')
   return Object.assign(scene, {
     name: 'storm', capeDory: false, followBoat: false,
-    camera: { pos: [0, 0], yaw: 0.2, pitch: pitch.storm, height: 7 }, focal: 620, stop: 1,
+    camera: { pos: [0, 0], yaw: 0.2, pitch: pitch.storm, height: 8 }, focal: 620, stop: 1,
     swell: 0.14, wavelength: 95, swellWidth: 0.34, swellHeading: -58, swellSpread: 0.3, swellSharp: 0.95, swellDrift: 0.8,
     waves: 0.14, peak: 11, waveWidth: 0.9, direction: -95, spread: 0.5, crossing: 0.35, crestFocus: 0.9, chop: 1.3,
     ripples: 0.06, rippleLength: 0.25, tail: 0.06, tailTilt: 0.1, tailCut: 0.06, capillaryStrength: 0.04,
-    tiles: [97, 4.8, 287], waveEpoch: 0, bodyColor: [0.0016, 0.011, 0.0125], baseRoughness2: 0.012, glint: 0.3,
-    windSpeed: 21, rain: 10, lightning: 3, lightReach: 110, fogReach: 0.03,
+    tiles: [97, 4.8, 287], waveEpoch: 50, bodyColor: [0.0016, 0.011, 0.0125], baseRoughness2: 0.012, glint: 0.3,
+    windSpeed: 21, rain: 6, lightning: 3, lightReach: 110, fogReach: 0.03,
     sim: {
       ...skyDefaults, ...weather.storm, sky: 'storm', response: 4,
       exposure: -3.5, warmth: -0.42, tint: -0.03, colour: 0.85,

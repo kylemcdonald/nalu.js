@@ -6,6 +6,8 @@ const optics =
   '<a href="https://www.pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission">Physically Based Rendering, §9.3</a>'
 const detail =
   '<a href="https://morpho.inrialpes.fr/Publications/2010/BNH10/article.pdf">Bruneton, Neyret and Holzschuch on ocean rendering</a>'
+const whitecaps =
+  '<a href="https://doi.org/10.1029/2008GL036165">Callaghan and colleagues, 2008</a>'
 
 export const chapters = [
   {
@@ -115,12 +117,20 @@ export const chapters = [
       <p><b>Model choice.</b> The swell’s horizontal motion can carry the wind waves, and its convergence changes their shading strength. Wind-wave displacement shifts the positions sampled for ripples. Compression also changes their amplitude. The interaction switch removes those cross-band effects.</p>
       <p><b>Look for</b> fine texture clumping in lockstep with every large crest. These are one-way responses. The smaller waves never push back on the swells.</p>`,
       ],
+      [
+        'When a crest breaks',
+        `<p>The scenes shown here are calm. Give a scene wind in the simulator, or open Storm, and its crests turn white where swell and wind waves together squeeze the surface most. From 13 m/s the wind draws the foam out into streaks.</p>
+      <p><b>What was measured.</b> The share of the sea that is white at a given wind follows photographs taken from a ship. See ${whitecaps}. The first whitecaps show at 3.7 m/s, about 7 knots.</p>
+      <p><b>Model choice.</b> The renderer sets a limit on the squeeze so that this share lies above it. It keeps no record of older foam. A crest moves on at a known speed, so the foam it left behind is found by looking ahead to where that crest stands now.</p>
+      <p><b>Look for</b> foam that forms and fades with no change in the shape of the wave. Real breaking takes energy out of a crest and lowers it.</p>`,
+      ],
     ],
     code: [
       ['crest.glsl', 'float compression=', 'frag.zw*='],
       ['normal.glsl', 'float shape=', 'return texelFetch'],
       ['water.glsl', 'float compression=textureLod', 'A*=vec4'],
       ['heave.glsl', 'vec2 capillary=', 'offset+=ripple'],
+      ['froth.glsl', 'float breaker(', 'return 1./'],
     ],
   },
   {
@@ -146,6 +156,7 @@ export const chapters = [
       <p><b>Mirrored sky.</b> A pixel covers many slopes. The shader averages the reflected sky over their spread along the line of sight. Each slope counts by the area it shows the eye. Slopes tilted away hide behind those tilted towards you, so distant water shows more of its near faces.</p>
       <p><b>Water body.</b> What is not reflected enters the water. A single color per shot stands for the light that a level sea scatters back up. Near the eye, a small network brightens waves with the sun behind them and darkens those in the shade.</p>
       <p><b>Sun and air.</b> The sun is mirrored by the same slopes. Haze mixes in the horizon’s light with distance.</p>
+      <p><b>Clouds and rain.</b> Low clouds can take the sun from patches of the sea. The mirrored sky stays, so a shadow shows most in the glitter and in the water body. Rain roughens the surface. Near the eye each drop leaves a ring, farther out only the added roughness counts.</p>
       <p><b>Look for</b> a wrong sky before a wrong wave. The camera sees only part of the sky it mirrors, and the rest is a computed one. The renderer does not trace light through the water. The network learned from paths that were traced in advance.</p>`,
       ],
     ],

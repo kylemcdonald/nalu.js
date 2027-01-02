@@ -20,9 +20,9 @@ export function rainState(p, height, pos) {
   const top = p.sim.low ? 1000 * p.sim.lowBase : p.sim.sheet ? 1000 * p.sim.sheetHeight : 2000
   // None falls on an eye above the clouds.
   const rain = Math.min(150, Math.max(0, p.rain ?? 0)) * Math.min(1, Math.max(0, (top - height) / (0.3 * top)))
-  if (!(rain > 0)) return { rain: 0 }
+  if (!(rain > 0)) return { rain: 0, rainFog: 0 }
   const rate = 4.1 * rain ** -0.21 // drops of D mm grow rarer as exp(-rate D) (Marshall and Palmer 1948)
-  const heading = ((p.direction * Math.PI) / 180) + 0.274, wind = p.windSpeed ?? 0
+  const heading = (p.direction * Math.PI) / 180, wind = p.windSpeed ?? 0
   return {
     rain,
     rainRate: rate,

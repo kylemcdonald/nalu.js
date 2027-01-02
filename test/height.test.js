@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createScene, sceneNames, spectrum } from 'nalu.js'
-import { strongest, seaUnder } from '../web/lib/surface.js'
+import { strongest, seaUnder, rideOver } from '../web/lib/surface.js'
 import { epochOf } from '../web/lib/spectrum.js'
 
 const at = (scene, bands, t, boat) => {
@@ -16,16 +16,47 @@ test('the height of the sea depends on time and place alone and moves without je
     let last = at(scene, bands, 30, [3, 4]), most = 0
     for (let i = 1; i <= 240; i++) {
       const now = at(scene, bands, 30 + i / 60, [3, 4])
-      assert.ok(Math.abs(now - last) < (name === 'storm' ? 0.12 : 0.06), `${name} moves by ${now - last} m in a frame`)
+      // The steep front of a breaker in a storm does pass within a moment.
+      assert.ok(Math.abs(now - last) < (name === 'storm' ? 1 : 0.06), `${name} moves by ${now - last} m in a frame`)
       most = Math.max(most, Math.abs(now))
       last = now
     }
-    assert.ok(most > 0.03 && most < 8, `${name} reaches ${most} m`)
+    assert.ok(most > 0.03 && most < (name === 'storm' ? 16 : 8), `${name} reaches ${most} m`)
     at(scene, bands, 9e5, [-70, 20])
     assert.equal(at(scene, bands, 34, [3, 4]), last)
   }
   const flat = Object.assign(createScene(), { swell: 0, waves: 0, ripples: 0, tail: 0 })
   assert.equal(at(flat, strongest(spectrum(flat), flat), 5, [0, 0]), 0)
+})
+
+test('an eye in the way of the waves of a storm is lifted over them gently', () => {
+  const scene = createScene('storm'), bands = strongest(spectrum(scene), scene), rad = Math.PI / 180
+  const eye = (t, height, boat = [0, 0], more = {}) => {
+    const view = { ...scene, ...more, height, boat, swellAngle: scene.swellHeading * rad, trainAngle: scene.trainHeading * rad }
+    return rideOver(bands, view, t, scene.waveEpoch, 0.9)
+  }
+  for (const height of [scene.camera.height, 2]) {
+    let last, speed, hardest = 0, closest = Infinity, lifted = 0
+    for (let i = 0; i < 60 * 60; i++) {
+      const t = 200 + i / 60, now = eye(t, height)
+      closest = Math.min(closest, now - at(scene, bands, t, [0, 0]))
+      lifted += now > height
+      if (speed !== undefined) hardest = Math.max(hardest, Math.abs((now - last) * 60 - speed) * 60)
+      if (last !== undefined) speed = (now - last) * 60
+      last = now
+    }
+    assert.ok(closest > 0.3, `${closest} m from the water`)
+    assert.ok(hardest < 25, `${hardest} m/s² from ${height} m`)
+    assert.ok(height > 2 || lifted > 600)
+  }
+  const there = eye(229.8, 2)
+  eye(7000, 2)
+  eye(229.8, 2, [40, 9])
+  assert.equal(eye(229.8, 2), there)
+  assert.notEqual(eye(229.8, 2, [0, 0], { swellSharp: 0 }), there)
+  // In a calmer sea the eye stays where the scene puts it.
+  const calm = createScene(), waves = strongest(spectrum(calm), calm)
+  assert.equal(rideOver(waves, { ...calm, height: 1.5, boat: [0, 0] }, 5, calm.waveEpoch, 0.9), 1.5)
 })
 
 // Optional GPU check against a running demo server, as in layers.test.js.

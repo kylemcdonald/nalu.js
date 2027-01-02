@@ -6,7 +6,7 @@ import { capeDory } from './dory.js'
 import { uploadBoat } from './boat-mesh.js'
 import { resources } from './resources.js'
 import { linkSky, underSky } from './sky-link.js'
-import { strongest, seaUnder } from './surface.js'
+import { strongest, seaUnder, rideOver, TALLEST } from './surface.js'
 import { pressing, whitecapState } from './whitecaps.js'
 import { rainState, RAIN_BOXES, RAIN_AGAIN } from './storm.js'
 import { N, bandTiles, microTile, trainTile, epochOf, randomSequence, spectrum } from './spectrum.js'
@@ -654,13 +654,14 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
       Object.assign(params, waves(params.wakeGrid, params.fineGrid))
     }
     // Waves reach no higher than this, so from further up it does not matter where they stand.
-    const low = !inspect && params.height < 14
+    const low = !inspect && params.height < Math.max(14, TALLEST * Math.hypot(...primary.crest))
     let under = 0
     if (low) {
       stage?.('Surface height')
       under = seaUnder((primary.waves ??= strongest(primary.modes, p)), params)
       if (params.boatEnabled && params.height < under + FAR) under += wakeLift(t)
       else lift = null
+      params.height = rideOver(primary.waves, params, t, params.waveEpoch, 3 * CLOSEST)
     }
     params.clearance = Math.max(CLOSEST, params.height - under)
     params.skim = low ? Math.min(1, Math.max(0, (9 - params.clearance) / 4)) : 0

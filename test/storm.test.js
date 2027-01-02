@@ -34,14 +34,14 @@ test('rain starts at nothing, hides more the heavier it falls and stays below th
     const scene = createScene(name)
     assert.equal(scene.rain, 0)
     assert.equal(scene.lightning, 0)
-    assert.deepEqual(rainState(scene, 5, [0, 0]), { rain: 0 })
+    assert.deepEqual(rainState(scene, 5, [0, 0]), { rain: 0, rainFog: 0 })
   }
   const scene = createScene('storm')
   const light = rainState({ ...scene, rain: 1 }, 5, [0, 0]), heavy = rainState({ ...scene, rain: 50 }, 5, [0, 0])
   assert.ok(heavy.rainDrops > 5 * light.rainDrops && heavy.rainFog > 10 * light.rainFog)
   // One sees about 1.2 km in a downpour: 3.9 over what is lost per km.
   assert.ok(3.9 / rainFog(50) > 0.8 && 3.9 / rainFog(50) < 1.6)
-  assert.deepEqual(rainState(scene, 1000 * scene.sim.lowBase + 1, [0, 0]), { rain: 0 })
+  assert.deepEqual(rainState(scene, 1000 * scene.sim.lowBase + 1, [0, 0]), { rain: 0, rainFog: 0 })
   // Far from the origin the drops keep the same places.
   const far = rainState(scene, 5, [RAIN_SPAN * 10922 + 3.25, -RAIN_SPAN * 5 + 1])
   assert.deepEqual(far.rainEye, [3.25, 1])

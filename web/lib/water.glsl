@@ -74,8 +74,10 @@ vec3 landed(vec2 at,float cells,int grid,float pixel){ // slope, and how white
   for(int i=0;i<4;i++){
     vec2 cell=base+vec2(i&1,i>>1);
     uvec2 c=uvec2(ivec2(cell)&ivec2(255));
-    vec4 own=vec4(texelFetch(noiseMap,ivec2(c),0).r,texelFetch(noiseMap,ivec2(c.yx)^ivec2(91,37),0).r,texelFetch(noiseMap,ivec2(c)^ivec2(173,58),0).r,0.);
-    float beat=(floor(4096.*(1.5+1.1*own.x))/4096.)*rainTime+own.y+.37*own.z,n=floor(beat),age=beat-n;
+    vec3 own=vec3(texelFetch(noiseMap,ivec2(c),0).r,texelFetch(noiseMap,ivec2(c.yx)^ivec2(91,37),0).r,texelFetch(noiseMap,ivec2(c)^ivec2(173,58),0).r);
+    // A whole number of rings in the 4096 s after which rainTime starts over.
+    float rings=floor(4096.*(1.5+1.1*own.x)),beat=rings/4096.*rainTime+own.y+.37*own.z,n=floor(beat),age=beat-n;
+    n=mod(n,rings);
     uint m=(c.x*1664525u+c.y*22695477u+uint(int(n))*2654435769u)^(uint(grid)*0x9e37u);
     m=(m^(m>>15u))*2246822519u;m^=m>>13u;
     vec3 now=vec3(m&1023u,(m>>10u)&1023u,(m>>20u)&1023u)/1023.;
@@ -86,7 +88,7 @@ vec3 landed(vec2 at,float cells,int grid,float pixel){ // slope, and how white
     float wave=sin(5.2*x)*exp(-x*x)+.45*sin(5.2*x+7.)*exp(-sq(x+1.25));
     float fade=smoothstep(.72,.5,far)*sq(1.-age)*smoothstep(0.,.05,age);
     sum.xy+=off/max(far,.03)*wave*fade;
-    sum.z+=smoothstep(.085,.03,far)*smoothstep(.14,.02,age)*step(.5,own.w+fract(7.*now.x));
+    sum.z+=smoothstep(.085,.03,far)*smoothstep(.14,.02,age)*step(.5,fract(7.*now.x));
   }
   return sum*vec3(vec2(.34*smoothstep(.16,.04,pixel*cells)),smoothstep(.5,.12,pixel*cells));
 }
