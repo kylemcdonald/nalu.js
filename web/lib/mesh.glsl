@@ -73,7 +73,9 @@ void main(){
   vec2 yz=elevation(vec2(0.,mix(top,-350.,f)));
   float y=max(.04,-yz.x);
   // Close over the waves, lay the rows out from the water under the eye instead of the mean sea,
-  // and let them reach some metres past every side of the view: waves lean in from there.
+  // and let them reach some metres past every side of the view: waves lean in from there,
+  // further the higher and sharper the swell.
+  float lean=max(3.,6.5*lowest*swellSharp);
   float over=mix(height,clearance,skim);
   vec2 flat_=vec2(x,yz.y)*over/y;
   float spread=1.;
@@ -82,11 +84,11 @@ void main(){
     // out. Rows that go on to the horizon already reach far enough.
     float drop=max(0.,height+lowest-over),down=smoothstep(290.,315.,top);
     float near=smoothstep(.62,1.,uv.y),far=smoothstep(.38,0.,uv.y);
-    float ahead=max(top<315.?3.:0.,drop*max(0.,yz.y)/y*down);
-    float behind=max(3.,drop*max(0.,-yz.y)/y);
-    float more=max(0.,ahead-3.)*far;
-    float aside=3.+down*abs(x)/focal*(drop*max(0.,-sin(pitch))+more*cos(pitch));
-    spread+=skim*(more+max(0.,behind-3.)*near)/max(1.,length(flat_));
+    float ahead=max(top<315.?lean:0.,drop*max(0.,yz.y)/y*down);
+    float behind=max(lean,drop*max(0.,-yz.y)/y);
+    float more=max(0.,ahead-lean)*far;
+    float aside=lean+down*abs(x)/focal*(drop*max(0.,-sin(pitch))+more*cos(pitch));
+    spread+=skim*(more+max(0.,behind-lean)*near)/max(1.,length(flat_));
     flat_.x+=skim*aside*(2.*uv.x-1.);
     flat_.y+=skim*(ahead*far-behind*near);
   }

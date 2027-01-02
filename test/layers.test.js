@@ -189,3 +189,29 @@ test('offscreen layers project the volume and respond to weather edits', { skip:
     await browser.close()
   }
 })
+test('a steep swell passing the lens never shows the edge of the sea', { skip: !url }, async () => {
+  const { chromium } = await import(process.env.PLAYWRIGHT_PATH || 'playwright')
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: process.env.CHROMIUM_FLAGS?.split(/\s+/) })
+  try {
+    const page = await browser.newPage()
+    await page.goto(new URL('lib/nalu.js', url).href)
+    const holes = await page.evaluate(async () => {
+      const { createOcean, createScene } = await import('./nalu.js')
+      const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 180 }), ocean = await createOcean(canvas), { gl } = ocean
+      const d = new Uint8Array(4 * 320 * 50), out = []
+      for (const t of [22.8, 23, 108.9]) { // here the swell leans in furthest from beside the view
+        ocean.render(t, { ...createScene('backlit'), seek: true })
+        gl.readPixels(0, 0, 320, 50, gl.RGBA, gl.UNSIGNED_BYTE, d)
+        let n = 0
+        // Where no water is drawn, the picture is a dark brown. Dark water is blue.
+        for (let i = 0; i < d.length; i += 4) n += Math.max(d[i], d[i + 1], d[i + 2]) < 40 && d[i] >= d[i + 2] - 2
+        out.push(n)
+      }
+      ocean.dispose()
+      return out
+    })
+    assert.ok(Math.max(...holes) < 20, `pixels without water: ${holes}`)
+  } finally {
+    await browser.close()
+  }
+})
