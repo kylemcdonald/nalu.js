@@ -52,6 +52,8 @@ test('more wind makes more foam, the same after a jump in time, and with the hos
       }
       const bare = shoot(ocean, sea(0), 50), white = [3, 8, 14, 22].map((wind) => share(shoot(ocean, sea(wind), 50), bare))
       const scene = sea(14)
+      // Long enough for all the foam to come from moments that were worked out on the way.
+      for (let i = 40; i > 0; i--) shoot(ocean, scene, 49.5 - 0.5 * i)
       for (let i = 30; i > 0; i--) shoot(ocean, scene, 50 - i / 60)
       const played = shoot(ocean, scene, 50)
       shoot(ocean, scene, 4000)
@@ -80,7 +82,7 @@ test('more wind makes more foam, the same after a jump in time, and with the hos
     await browser.close()
   }
 })
-test('each whitecap leaves one short trail that fades, and as much foam as is measured at sea', { skip: !url }, async () => {
+test('each whitecap leaves one trail of its own, and as much foam as is measured at sea', { skip: !url }, async () => {
   const { chromium } = await import(process.env.PLAYWRIGHT_PATH || 'playwright')
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH,
@@ -146,6 +148,73 @@ test('each whitecap leaves one short trail that fades, and as much foam as is me
       assert.ok(repeats < 0.04, `${sea}: foam repeats along the wind (${repeats})`)
       assert.ok(trail < 0.6, `${sea}: trails ${trail} waves long`)
       assert.ok(share > 0.4 && share < 3, `${sea}: ${share} times the foam measured at sea`)
+    }
+  } finally {
+    await browser.close()
+  }
+})
+
+test('foam comes fast and goes slowly where a crest has broken', { skip: !url }, async () => {
+  const { chromium } = await import(process.env.PLAYWRIGHT_PATH || 'playwright')
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH,
+    args: process.env.CHROMIUM_FLAGS?.split(/\s+/),
+  })
+  try {
+    const page = await browser.newPage()
+    await page.goto(new URL('lib/nalu.js', url).href)
+    const seas = await page.evaluate(async () => {
+      const { createOcean, createScene } = await import('./nalu.js')
+      const ocean = await createOcean(document.createElement('canvas')), { gl } = ocean, width = 320, height = 200
+      const pixels = new Uint8Array(width * height * 4)
+      const shoot = (scene, t, whitecaps) => {
+        ocean.render(t, { ...scene, whitecaps }, { width, height })
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+        return pixels.slice()
+      }
+      const seas = []
+      for (const [peak, windSpeed] of [[18, 12], [60, 16]]) {
+        const scene = Object.assign(createScene('boats'), {
+          capeDory: false, followBoat: false, windSpeed, focal: 805, waves: 0.111, peak, waveWidth: 0.78, direction: -58,
+          tiles: [14.4 * peak, 6.5, 16.7 * peak], swell: 0, drift: 0, spray: 0, glint: 0,
+          camera: { pos: [0, 0], yaw: 0, pitch: -Math.PI / 2, height: 5 * peak },
+        })
+        Object.assign(scene.sim, { low: false, sunElevation: 60 })
+        // How white each small square of the picture is, four times a second for 40 s.
+        const cell = 4, across = width / cell, count = 160, rate = 4
+        const foam = Array.from({ length: (across * height) / cell }, () => new Float32Array(count))
+        for (let k = 0; k < count; k++) {
+          const white = shoot(scene, 40 + k / rate, 1), bare = shoot(scene, 40 + k / rate, 0)
+          for (let y = 0; y < height; y++)
+            for (let x = 0; x < width; x++) {
+              const i = 4 * (y * width + x), at = Math.floor(y / cell) * across + Math.floor(x / cell)
+              foam[at][k] += Math.max(0, Math.min(1, (white[i] - bare[i]) / (215 - bare[i]))) / cell ** 2
+            }
+        }
+        // The mean of all places that a crest turned white, from 2 s before they were whitest.
+        const curve = new Float64Array(8 * rate)
+        let places = 0
+        for (const f of foam)
+          for (let k = 2 * rate; k < count - 6 * rate; k++) {
+            if (f[k] < 0.45) continue
+            while (f[k + 1] > f[k]) k++
+            if (k >= count - 6 * rate) break
+            curve.forEach((_, j) => (curve[j] += f[k - 2 * rate + j]))
+            places++
+            k += 6 * rate
+          }
+        const left = (s) => curve[(2 + s) * rate] / curve[2 * rate]
+        seas.push({ peak, places, left: { '-1': left(-1), '-0.5': left(-0.5), 1: left(1), 2: left(2), 4: left(4) } })
+      }
+      ocean.dispose()
+      return seas
+    })
+    for (const { peak, places, left } of seas) {
+      const sea = `${peak} m waves, ${places} places: ${JSON.stringify(left)}`
+      assert.ok(places > 50, sea)
+      assert.ok(left[-1] < 0.25 && left[-0.5] < left[1], sea)
+      assert.ok(left[1] > 0.25 && left[2] > 0.15 && left[4] > 0.05, sea)
+      assert.ok(left[4] < 0.5 * left[1], sea)
     }
   } finally {
     await browser.close()

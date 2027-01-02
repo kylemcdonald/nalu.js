@@ -1,8 +1,6 @@
 uniform sampler2D inputMap;
 uniform float chop,rippleChop,swellSharp;
 uniform bool longOnly;
-uniform vec2 capRun;
-uniform float capCover,capSpan,capAge;
 layout(location=0) out vec4 disp0;
 layout(location=1) out vec4 disp1;
 layout(location=2) out vec4 normal0;
@@ -38,21 +36,6 @@ void field(int c,out vec4 disp,out vec4 slope){
   vec2 component=turn(angle-.274-sunX)*s;
   slope=vec4(s,component*component);
 }
-// Where the wind sea presses together most on the way a whitecap ran in capSpan seconds, less for
-// what is longer ago. froth.glsl puts a few such stretches together. They join into one trail,
-// however short the waves are or however fast they run.
-float trail(){
-  float cell=tiles.x/float(N),most=-1e3;
-  vec2 way=capRun*capSpan/cell;
-  int count=int(clamp(ceil(.8*length(way)),1.,24.));
-  for(int i=0;i<=count;i++){
-    float s=float(i)/float(count);
-    ivec2 p=ivec2(gl_FragCoord.xy+s*way);
-    vec2 dx=(at(p+ivec2(1,0),0)-at(p-ivec2(1,0),0)).xz*.5/cell,dz=(at(p+ivec2(0,1),0)-at(p-ivec2(0,1),0)).xz*.5/cell;
-    most=max(most,1.-(1.+dx.x)*(1.+dz.y)+dx.y*dz.x-capAge*capSpan*s);
-  }
-  return most;
-}
 void main(){
   if(longOnly){
     field(2,disp0,disp1);
@@ -61,5 +44,4 @@ void main(){
   }
   field(0,disp0,normal0);
   field(1,disp1,normal1);
-  if(capCover>0.)disp1.w=trail();
 }

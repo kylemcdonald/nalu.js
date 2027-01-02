@@ -538,7 +538,7 @@ void shade(){
     // Carry centimetre ripples with the larger orbital motion, sampling
     // both axes over the same footprint used for the other cascades.
     mat2 microRot=turn(-.92);
-    vec3 rider=textureLod(dispMap1,transpose(rot)*capillary/tiles.y,lod-log2(tiles.y)).xyz;
+    vec3 rider=textureLod(dispMap1,vec3(transpose(rot)*capillary/tiles.y,0.),lod-log2(tiles.y)).xyz;
     vec2 shortPos=transpose(microRot)*(capillary-fineDrift*rot*rider.xz*shortAmplitude(windSea.w));
     fineBand=filtered(slopeMicro,shortPos,transpose(microRot)*stepUV,lod,microTile);
     fineBand.xy=microRot*fineBand.xy;
@@ -571,20 +571,21 @@ void shade(){
   // Sub-grid bubbles belong to the material. Keep them out of the
   // geometric slope readback and light the wake with their own normal.
   Froth froth=clearWater;
-  vec2 caps=vec2(0.);
+  vec3 caps=vec3(0.);
+  vec2 capMean=vec2(0.);
   float patchSize=footprint;
 #ifdef WHITECAPS
   const bool foams=true;
   // A pixel of the far sea is much longer than wide. Foam is white enough to flicker if that is missed.
   patchSize=max(footprint,.3*leap);
-  caps=whitecaps(world,swellPos,patchSize,cells);
+  caps=whitecaps(world,swellPos,patchSize,cells,capMean);
 #elif defined WATER_ENVIRONMENT
   const bool foams=false;
 #else
   bool foams=boatEnabled;
 #endif
   if(foams){
-    froth=aeration(view.xz+boat,turn(swellAngle)*swellPos,patchSize,caps);
+    froth=aeration(view.xz+boat,turn(swellAngle)*swellPos,patchSize,caps,capMean);
     slope+=froth.slope;
     n=normalize(vec3(slope.x,1.,slope.y));
     r=reflect(v,n);

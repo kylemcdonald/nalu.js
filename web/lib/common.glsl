@@ -17,7 +17,8 @@ uniform bool hasTrain;
 uniform float trainAngle,trainTile,trainSpread;
 uniform sampler2D trainMap;
 uniform float clock, spin, focal, level, roll, height, dusk, sunX, sunH, glow;
-uniform sampler2D noiseMap,dispMap0,dispMap1,slopeMap0,slopeMap1;
+uniform sampler2D noiseMap,dispMap0,slopeMap0,slopeMap1;
+uniform sampler2DArray dispMap1; // the ripples, and where the wind blows, the foam (foam.glsl)
 const float PI=3.14159265;
 // The wind-wave tile repeats every few dozen metres, which shows as a
 // regular pattern at a distance. Beyond a few tiles from the eye, each
@@ -92,6 +93,14 @@ float turnedBy(float perEpoch,int epoch){
 float sat(float v){return clamp(v,0.,1.);}
 float sq(float v){return v*v;}
 float bell(float v){return exp(-v*v);}
+// The foam of a whitecap `aged` lifetimes after it broke, by how much of it is left: a dense
+// sheet like the crest itself, and the lace it drains to in a fraction of its life.
+vec2 drained(float left,float aged){return vec2(.62*sat(3.*left)*bell(.9*aged),1.4*left);}
+// The share of the water that aeration() in froth.glsl turns white for a breaking crest and for
+// older foam of a given strength, measured from its pictures. Old foam is thin and pales.
+float whitened(float lip,float old,float aged){
+  return min(1.,.88*(1.-bell(lip))+.18*max(0.,old-.15)/(1.+aged));
+}
 mat2 turn(float a){return mat2(cos(a),-sin(a),sin(a),cos(a));}
 // Swells travel in a separate, undistorted frame. A straight wavefront
 // stays straight even where the short-wave coordinates drift.

@@ -10,7 +10,7 @@ vec3 heave(vec2 pos,float range,float cell,float lod){
   vec3 offset=windSea.xyz;
   mat2 rot=turn(.49);
   vec2 capillary=world-advection*windSea.xz;
-  vec3 ripple=textureLod(dispMap1,transpose(rot)*capillary/tiles.y,lod-log2(tiles.y)).xyz;
+  vec3 ripple=textureLod(dispMap1,vec3(transpose(rot)*capillary/tiles.y,0.),lod-log2(tiles.y)).xyz;
   ripple*=shortAmplitude(windSea.w);
   ripple.xz=rot*ripple.xz;
   offset+=ripple;

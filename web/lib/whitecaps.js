@@ -1,5 +1,6 @@
 // How much of the sea breaks in a wind, and where its foam comes from (froth.glsl).
 import { N, bandTiles } from './spectrum.js'
+import { MOMENTS } from './foam.js'
 
 // Share of the sea under whitecaps in a wind of so many metres per second, measured from
 // ships (Callaghan et al. 2008). Below 7 knots no crest breaks.
@@ -38,29 +39,40 @@ function rarity(share) {
 // draws it together at the crests. The closer it is pressed, the less is left to press. Fitted to
 // the maps of twelve seas, within 5 % for the strongest 3 % to 0.03 % of the water.
 const pressedBy = (rms, focus, chop, z) => chop * rms * (1 + 0.31 * focus - 0.21 * chop * Math.min(0.5, z * rms))
-const calm = { capCover: 0, capLimit: 1, capSpread: 1, capSpan: 0, capAge: 0, capGrain: 1, capRun: [0, 0], capRunLong: 0, capStreak: 0 }
+const calm = { capCover: 0, capLimit: 1, capLip: 1, capSpread: 1, capSwell: 0, capAge: 0, capDecay: 1, capStep: 1, moments: 0, capGrain: 1, capRun: [0, 0], capRunLong: 0, capStreak: 0 }
 // What the shaders need to know. `pressed` is the result of pressing() for this sea.
 export function whitecapState(p, pressed) {
   const cover = Math.min(0.5, (p.whitecaps ?? 1) * whitecapCover(p.windSpeed ?? 0))
   if (!(cover > 0)) return calm
-  // The share of the crests and trails that counts as white, fitted to how white the sea then is
-  // from above, for waves of 2 to 100 m.
-  const rare = rarity((1.4 * cover) / (1 + 11 * cover))
+  // The share of the water on which a crest breaks hard enough at any one time to leave foam,
+  // fitted to how white the sea then is from above, for waves of 1 to 100 m.
+  const rare = rarity(0.075 * pressed.length ** 0.25 * cover)
   const spread = Math.hypot(pressedBy(pressed.wind, p.crestFocus ?? 0, p.chop ?? 0, rare), pressedBy(pressed.swell, p.swellSharp ?? 0, 1, rare))
   if (!(spread > 0.01)) return calm
+  const speed = (length) => Math.sqrt((9.81 * length) / (2 * Math.PI))
   // Breaking crests run a little slower than their waves (Gemmrich et al. 2008).
-  const speed = (length) => 0.8 * Math.sqrt((9.81 * length) / (2 * Math.PI))
-  const heading = (p.direction * Math.PI) / 180 + 0.274, run = speed(pressed.length)
-  // A look that took in a whole wave would always find a crest. Foam of larger breakers lasts longer.
-  const span = (0.45 * pressed.length) / run
+  const heading = (p.direction * Math.PI) / 180 + 0.274, run = 0.8 * speed(pressed.length)
+  // Once a crest has passed, its foam shrinks to a third in about 4 s (Monahan et al. 1982;
+  // Randolph et al. 2017), in 1.4 to 4.8 s from sea to sea (Callaghan et al. 2012), and that of
+  // larger breakers lasts longer. Here it takes 1.6 s for waves of 5 m, 2.4 s for 18 m, 2.6 s for 60 m.
+  const period = pressed.length / speed(pressed.length), decay = Math.min(4.8, 1.4 + period)
+  // Moments have to lie close enough that a crest only runs on from one to the next.
+  const life = 3 * decay, step = Math.max(period / 9, life / (MOMENTS - 1)), moments = Math.min(MOMENTS, 1 + Math.ceil(life / step))
   return {
     capCover: cover,
     capLimit: spread * rare,
+    // A crest turns white a little before it breaks hard enough to leave foam.
+    capLip: spread * (rare - 0.35),
     capSpread: spread,
-    // One look back along the trail, how much harder a crest had to break for each second since,
-    // and how finely the trail is torn.
-    capSpan: span,
-    capAge: (0.9 * spread) / span,
+    capSwell: pressed.swell,
+    // Crests break the less often the harder, e times for each `spread / rare` more. With a steady
+    // loss of strength the area of the foam thus falls by the same share every second. Part of
+    // the loss is left to the holes and the draining in froth.glsl.
+    capAge: spread / (1.6 * rare * decay),
+    capDecay: decay,
+    capStep: step,
+    moments,
+    // How finely foam is torn.
     capGrain: Math.min(0.6, 1 / (0.16 * pressed.length)),
     capRun: [run * Math.sin(heading), run * Math.cos(heading)],
     capRunLong: speed(p.wavelength),

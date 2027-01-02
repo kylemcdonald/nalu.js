@@ -7,34 +7,53 @@ struct Froth{
 const Froth clearWater=Froth(vec2(0.),0.,0.,1.);
 
 #ifdef WHITECAPS
-// Nothing is stored: a crest that now stands some metres downwind broke right here a moment
-// ago, so its foam is found by looking that way. Each look takes in a whole stretch of the way
-// (normal.glsl), and what broke harder stays white for longer.
-uniform float capSpan,capAge,capRunLong,capStreak,capGrain;
+// The foam that crests have left on this water. Its map (foam.glsl) knows how much of their
+// strength is left and for how long it has been there. The swell of that time counts too.
+uniform float capSwell,capRunLong,capStreak,capGrain,capAge,capDecay;
 uniform vec2 capRun; // metres per second, in the frame of the wind waves
-float trailing(vec2 world,vec2 swellPos,float lod,vec2 torn,Untiled cells){
-  float mip=lod-log2(tiles.x),middle=textureLod(dispMap1,vec2(.5),8.).w,most=-1e3;
-  vec2 own=world/tiles.x,copies[3];
-  if(cells.near<1.)for(int i=0;i<3;i++)copies[i]=copyAt(cells,i,world,tiles.x)/tiles.x;
-  for(int i=0;i<4;i++){
-    float ago=capSpan*float(i);
-    vec2 back=capRun*ago/tiles.x;
-    float pressed=middle;
-    if(cells.near>0.)pressed+=cells.near*(textureLod(dispMap1,own+back,mip).w-middle);
-    if(cells.near<1.)for(int k=0;k<3;k++)pressed+=cells.weight[k]*(textureLod(dispMap1,copies[k]+back,mip).w-middle);
-    float between=ago+capSpan*(.5+.8*torn.x);
-    pressed+=textureLod(dispLong,(swellPos+vec2(0.,capRunLong*between))/tiles.z,lod-log2(tiles.z)).w;
-    most=max(most,pressed-capAge*ago);
-  }
-  float gone=smoothstep(.5,5.,mip),soft=.16+.4*gone,over=(most-capLimit)/capSpread+.9*torn.y+.5*torn.x;
-  return 1.-exp(-1.5*soft*log(1.+exp(min(over/soft,40.))));
+float swellThen(vec2 swellPos,float age,float lod){
+  return textureLod(dispLong,(swellPos+vec2(0.,capRunLong*age))/tiles.z,lod-log2(tiles.z)).w;
 }
-// Foam of the breaking crest, and what earlier crests left.
-vec2 whitecaps(vec2 world,vec2 swellPos,float footprint,Untiled cells){
-  float lod=log2(footprint*float(N));
+vec2 remains(vec2 uv,float mip,vec2 swellPos,float lod,vec2 torn,float thin){
+  vec4 map=textureLod(dispMap1,vec3(uv,1.),mip);
+  // Foam goes sooner in some places than in others, so holes open in a patch and only ever grow.
+  float age=map.y/map.w,swell=swellThen(swellPos,age,lod),soft=.16;
+  float rest=(map.x-capLimit-capAge*age*thin)/capSpread+.9*torn.y+.5*torn.x;
+  // Between two patches the age passes through all ages between theirs, and so through swells
+  // that neither broke on. Blend the swells of both instead.
+  if(capSwell>0.&&rest+swell/capSpread>-.3){
+    int l=int(clamp(mip+.5,0.,4.)),n=N>>l;
+    vec2 q=uv*float(n)-.5,f=fract(q),w=vec2(1.)-f;
+    ivec2 c=ivec2(floor(q));
+    swell=0.;
+    for(int i=0;i<4;i++){
+      ivec2 o=ivec2(i&1,i>>1);
+      vec4 texel=texelFetch(dispMap1,ivec3((c+o)&(n-1),1),l);
+      swell+=(o.x>0?f.x:w.x)*(o.y>0?f.y:w.y)*swellThen(swellPos,texel.y/texel.w,lod);
+    }
+  }
+  return vec2(1.,age)*(1.-exp(-1.5*soft*log(1.+exp(min((rest+swell/capSpread)/soft,40.)))));
+}
+// Foam of the breaking crest, what earlier crests left, and how old that is. `mean` tells how
+// white the water is where no single whitecap can be seen any more, and how far that holds.
+vec3 whitecaps(vec2 world,vec2 swellPos,float footprint,Untiled cells,out vec2 mean){
+  float lod=log2(footprint*float(N)),mip=lod-log2(tiles.x);
   // Large breakers leave large patches, torn on every scale below their own.
-  vec2 torn=vec2(fbm(capGrain*world+.05*clock,capGrain*footprint),fbm(1.1*capGrain*world+9.1-.04*clock,1.1*capGrain*footprint));
-  float lip=breaker(world,swellPos,lod,cells),old=trailing(world+.6*torn/capGrain,swellPos,lod,torn,cells);
+  vec2 torn=vec2(fbm(capGrain*world+.1*clock,capGrain*footprint),fbm(1.1*capGrain*world+9.1-.09*clock,1.1*capGrain*footprint));
+  float thin=clamp(7.*fbm(2.7*capGrain*world+vec2(3.7,-8.2),2.7*capGrain*footprint)+4.*torn.x,-1.,3.5);
+  vec2 at=world+.6*torn/capGrain,left=vec2(0.);
+  mean=vec2(0.,smoothstep(0.,2.,mip));
+  // Where copies of the tile blend, each brings its own foam. Their squared weights add up to 1.
+  for(int i=-1;i<3;i++){
+    float share=sq(i<0?cells.near:cells.weight[i]);
+    if(share<.001)continue;
+    vec2 uv=(i<0?at:copyAt(cells,i,at,tiles.x))/tiles.x;
+    if(mean.y<1.)left+=share*remains(uv,mip,swellPos,lod,torn,thin);
+    if(mean.y>0.)mean.x+=share*textureLod(dispMap1,vec3(uv,1.),mip).z;
+  }
+  float aged=left.y/(max(.001,left.x)*capDecay),lip=breaker(world,swellPos,lod,cells);
+  vec2 rest=drained(left.x,aged);
+  float old=rest.y;
   // A gale draws the foam out into long streaks along the wind.
   if(capStreak>0.){
     vec2 along=normalize(capRun),q=vec2(dot(world,along),dot(world,vec2(-along.y,along.x)));
@@ -43,7 +62,7 @@ vec2 whitecaps(vec2 world,vec2 swellPos,float footprint,Untiled cells){
     old=max(old,.95*capStreak*smoothstep(.1,.42,line+.75*thread+.25*torn.y)*smoothstep(-.12,.2,thread+.5*torn.y));
   }
   // The largest breakers are torn too.
-  return vec2(1.9*lip*clamp(.8+1.5*torn.y+.8*torn.x,.25,1.25),1.5*old);
+  return vec3((2.6*lip+rest.x)*clamp(.8+1.5*torn.y+.8*torn.x,.25,1.25),old,aged);
 }
 vec4 boatFoam(vec2 pos,float reach,float layer){
 #ifndef WATER_ENVIRONMENT
@@ -54,10 +73,12 @@ vec4 boatFoam(vec2 pos,float reach,float layer){
 #else
 #define boatFoam wakeField
 #endif
-Froth aeration(vec2 pos,vec2 parcel,float footprint,vec2 cap){
-  float reach=max(footprint,.55);
+Froth aeration(vec2 pos,vec2 parcel,float footprint,vec3 cap,vec2 mean){
+  // Whitecaps smaller than a pixel give way to their mean. Wakes do not.
+  cap.xy*=1.-mean.y;
+  float far=mean.x*mean.y,reach=max(footprint,.55);
   float wake=foam>0.?boatFoam(pos,reach,0.).w+boatFoam(pos,reach,1.).y:0.;
-  if(wake<.001&&cap.x+cap.y<.004)return clearWater;
+  if(wake<.001&&cap.x+cap.y<.004&&far<.0005)return clearWater;
   // Parcel coordinates ride the orbital motion of the sea. Shear the
   // residue slowly in this frame while the white lip moves through it.
   vec2 v=turn(.76)*parcel;
@@ -74,11 +95,15 @@ Froth aeration(vec2 pos,vec2 parcel,float footprint,vec2 cap){
   float face=boatFoam(crest,footprint,1.).x;
   float residue=(foam*film.y+cap.y)*(1.-.94*face);
   float depth=(lip+.58*residue)*max(.05,.86+1.56*swirl+1.08*micro);
-  if(depth<.002)return clearWater;
+  if(depth<.002&&far<.0005)return clearWater;
 
   // A blue-green cloud of suspended bubbles shows through open water.
   // Much less of the old air still reaches the surface as white foam.
   float air=1.-exp(-1.46*depth);
+  // The bubbles below a whitecap rise and are gone before its foam is, and its thin edges hold
+  // too little air to glow.
+  float every=lip+foam*film.y+cap.y+.001,ripe=cap.z*cap.y/every,caps=(cap.x+cap.y)/every;
+  air*=exp(-1.6*ripe)*mix(1.,depth/(depth+.12),caps);
   float strength=depth*(lip+.34*residue)/max(.001,lip+.58*residue);
   vec2 local=parcel+.18*eddy+.031*vec2(swirl,micro);
   vec3 coarse=lumps(local,11.7,.38,vec2(.47,-.31),footprint);
@@ -103,9 +128,14 @@ Froth aeration(vec2 pos,vec2 parcel,float footprint,vec2 cap){
   float islands=smoothstep(.19,1.23,strength+sqrt(strength)*(1.05*micro+graininess));
   float holes=smoothstep(.07,.42,seam-graininess)*(.77-.48*smoothstep(.48,2.7,strength));
   float cover=max(islands*(1.-holes),.82*strands);
-  // Of a whitecap smaller than a pixel only the share of it remains, as large as that of the
-  // foam drawn close by.
-  if(cap.x+cap.y>0.)cover=mix(cover,sat(.35*depth),smoothstep(.1,.5,footprint));
+  // Of holes and threads smaller than a pixel only the share of white remains.
+  if(caps>0.){
+    float shade=max(.05,.86+1.56*swirl+1.08*micro);
+    cover=mix(cover,whitened(lip*shade,1.16*residue*shade,0.),caps*smoothstep(.1,.5,footprint));
+  }
+  // Old foam is thin and pales.
+  cover=min(1.,cover/(1.+ripe)+far);
+  air=min(1.,air+1.5*far);
   float agitation=wakeTurbulence*(.28*air+.72*cover);
   vec2 slope=agitation*(.14*coarse.xy+.2*fine.xy+.24*grain.xy);
   return Froth(slope,air,cover,1.+.18*micro+.41*graininess);

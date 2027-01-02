@@ -8,6 +8,7 @@ import { resources } from './resources.js'
 import { linkSky, underSky } from './sky-link.js'
 import { strongest, seaUnder, rideOver, TALLEST, HIGH } from './surface.js'
 import { pressing, whitecapState } from './whitecaps.js'
+import { foamPast } from './foam.js'
 import { rainState, sprayState, RAIN_BOXES, RAIN_AGAIN, SPRAY_WIDE } from './storm.js'
 import { N, bandTiles, microTile, trainTile, epochOf, randomSequence, spectrum } from './spectrum.js'
 
@@ -60,6 +61,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     'coc',
     'wake',
     'froth',
+    'foam',
     'emission',
     'spray',
     'drops',
@@ -315,8 +317,36 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
   )
   const primary = { key: '', tex: map(N, 5 * N, gl.RGBA32F, false, false, false) }
   const swap = [0, 1].map(() => target(N, 5 * N, [map(N, 5 * N)]))
-  const maps = [0, 1, 2, 3].map(() => map(N, N, gl.RGBA16F, true, true))
-  const field = target(N, N, maps)
+  const maps = [0, 1, 2, 3].map((i) => i !== 1 && map(N, N, gl.RGBA16F, true, true))
+  // The ripples are a layer of their own. Foam adds a second one once the wind blows.
+  let field, foamField, foamOf
+  function mapLayers(n) {
+    if (maps[1]) gpu.release(maps[1])
+    if (field) gpu.release(field.fb)
+    const t = gl.TEXTURE_2D_ARRAY, tex = (maps[1] = gpu.create('Texture'))
+    gl.bindTexture(t, tex)
+    gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    gl.texParameteri(t, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texStorage3D(t, 1 + Math.log2(N), gl.RGBA16F, N, N, n)
+    const attach = (fb, list) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+      gl.drawBuffers(list.map(([tex, layer], i) => {
+        const a = gl.COLOR_ATTACHMENT0 + i
+        if (layer === undefined) gl.framebufferTexture2D(gl.FRAMEBUFFER, a, gl.TEXTURE_2D, tex, 0)
+        else gl.framebufferTextureLayer(gl.FRAMEBUFFER, a, tex, 0, layer)
+        return a
+      }))
+      return { fb, w: N, h: N }
+    }
+    field = attach(gpu.create('Framebuffer'), maps.map((m, i) => (i === 1 ? [m, 0] : [m])))
+    if (n > 1) foamField = attach(gpu.create('Framebuffer'), [[tex, 1]])
+  }
+  mapLayers(1)
+  function foamHistory() {
+    if (foamOf) return foamOf
+    mapLayers(2)
+    return (foamOf = foamPast(gl, gpu, program, draw, swap))
+  }
   const shortFFT = swap.map((t) => ({ ...t, h: 3 * N }))
   const standardFFT = swap.map((t) => ({ ...t, h: 4 * N }))
   const trainMap = map(N, N, gl.RGBA16F, true, true)
@@ -607,6 +637,14 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     params.rainTime = ((t % RAIN_AGAIN) + RAIN_AGAIN) % RAIN_AGAIN
     if (params.rain) params.fogReach += params.rainFog / 1.6 // fogReach counts in units of 1.6 per km
     Object.assign(params, skyLink.render(id, p, presets[id], t, params, scene.w, scene.h, stage))
+    let before
+    if (params.capCover > 0) {
+      stage?.('Foam')
+      const history = foamHistory()
+      params.dispMap1 = maps[1]
+      const key = [primary.key, p.chop, p.crestFocus, params.capStep, params.moments, ...params.capRun].join()
+      before = history.remember(t + params.waveEpoch, key, { ...params, crestFocus: p.waves > 0 ? p.crestFocus : 0 }, { evolve, fft, crest, crestScale })
+    }
     const surface = p.capillaryStrength ? standardFFT : shortFFT
     const transform = p.trainSlope ? (p.capillaryStrength ? swap : standardFFT) : surface
     stage?.('Wave evolution')
@@ -636,12 +674,15 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     }
     draw(normal, field, { inputMap: swap[index].tex, longOnly: 0 })
     draw(normal, longField, { inputMap: swap[index].tex, longOnly: 1 })
+    if (before) draw(foamOf.gather, foamField, { inputMap: swap[index].tex, ...before })
     if (p.capillaryStrength) longMaps.forEach(mipmap)
     else {
       mipmap(longMaps[0])
       mipmap(longMaps[1])
     }
-    maps.forEach(mipmap)
+    maps.forEach((m, i) => i !== 1 && mipmap(m))
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, maps[1])
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY)
     const view = scene
     let hull
     if (params.boatEnabled) {
@@ -912,6 +953,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     if (p.motorBoat || p.capeDory) boatResources(p.motorBoat)
     waterFor({ ...whitecapState(p, { wind: 1, swell: 1, length: 1 }), rain: p.rain })
     if (p.rain > 0) fallingDrops()
+    if (p.windSpeed > 0) foamHistory()
     if (sprayState(p, 0, [0, 0], 0, 1)) blownSpray()
     if (p.rain > 0 || p.lightning > 0) skyLink.prepareStorm()
     await sea
