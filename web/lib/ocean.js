@@ -6,10 +6,12 @@ import { capeDory } from './dory.js'
 import { uploadBoat } from './boat-mesh.js'
 import { resources } from './resources.js'
 import { linkSky, underSky } from './sky-link.js'
+import { strongest, seaUnder } from './surface.js'
 import { N, bandTiles, microTile, trainTile, epochOf, randomSequence, spectrum } from './spectrum.js'
 
 const SPAN = 2 ** 20 // metres
 const CLOSEST = 0.3 // metres
+const FAR = 10 // metres; from higher over the sea a boat's wake makes no difference to the eye
 const full = `
 out vec2 uv;
 void main(){
@@ -47,7 +49,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     'sea',
     'skiff',
     'light',
-    'ground',
+    'lift',
     'water',
     'air',
     'lens',
@@ -97,7 +99,6 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
   src.sea = src.skiff + src.sea
   src.mesh = src.skiff + src.heave + src.chart + src.mesh
   src.chart = src.heave + src.chart
-  src.ground = src.heave + src.ground
   function program(frag, vert = '', flags = []) {
     const p = gpu.create('Program')
     for (const type of [gl.VERTEX_SHADER, gl.FRAGMENT_SHADER]) {
@@ -148,7 +149,6 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
   const air = program('air', 'far')
   const skyLink = await linkSky(gl, gpu, cumulus)
   const range = program('range')
-  const ground = program('ground')
   const coc = program('coc')
   const copyWater = program('copyWater')
   const lut = await fetch(new URL('display-hlg.png', import.meta.url))
@@ -362,36 +362,46 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     // Shares its depth with the scene, where the boat is drawn against it.
     triangles = target(w, h, [map(w, h, gl.R32UI, false, false, false)], scene.depth)
   }
-  // The water under a free camera, read back a frame or two late so that nothing waits for it.
-  const sounding = target(1, 1, [map(1, 1, gl.RGBA32F, false, false, false)])
-  const sounded = new Float32Array(4),
-    packed = gpu.create('Buffer')
-  let under = null,
-    ticket = null
-  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, packed)
-  gl.bufferData(gl.PIXEL_PACK_BUFFER, 16, gl.STREAM_READ)
-  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
-  function sound() {
-    if (ticket && gl.clientWaitSync(ticket, 0, 0) !== gl.TIMEOUT_EXPIRED) {
-      gl.deleteSync(ticket)
-      ticket = null
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, packed)
-      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, sounded)
+  // How far a boat's wake lifts the water under the eye. Only the graphics card knows that, so it
+  // is read back a frame or two late, and nothing waits for it. Just after a jump it does wait.
+  let lifting, lift = null
+  function wakeLift(t) {
+    lifting ??= {
+      program: program('lift'), to: target(1, 1, [map(1, 1, gl.RGBA32F, false, false, false)]),
+      buffer: gpu.create('Buffer'), value: new Float32Array(4), ticket: null,
+    }
+    const { to, buffer, value } = lifting, { boat } = params
+    const smooth = lift && Math.abs(t - lift.t) < 0.2 && Math.hypot(boat[0] - lift.boat[0], boat[1] - lift.boat[1]) < 1
+    if (smooth && t === lift.t && boat.every((x, i) => x === lift.boat[i]) && lift.exact) return lift.height
+    if (smooth && lifting.ticket && gl.clientWaitSync(lifting.ticket, 0, 0) !== gl.TIMEOUT_EXPIRED) {
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer)
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, value)
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
-      under = sounded[0]
+      lift.height = value[0]
+      dropTicket()
     }
-    if (ticket) return
-    draw(ground, sounding)
-    if (under === null) {
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, sounded)
-      under = sounded[0]
-      return
+    const exact = !smooth || t === lift.t
+    if (exact) dropTicket()
+    if (!lifting.ticket) {
+      draw(lifting.program, to)
+      if (exact) {
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, value)
+        lift = { height: value[0] }
+      } else {
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer)
+        gl.bufferData(gl.PIXEL_PACK_BUFFER, 16, gl.STREAM_READ)
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, 0)
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+        lifting.ticket = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+        gl.flush()
+      }
     }
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, packed)
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, 0)
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
-    ticket = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
-    gl.flush()
+    Object.assign(lift, { t, boat, exact })
+    return lift.height
+  }
+  function dropTicket() {
+    if (lifting?.ticket) gl.deleteSync(lifting.ticket)
+    if (lifting) lifting.ticket = null
   }
   const rad = Math.PI / 180
   // Swell heading rotates the sampling frame, so dragging it can reuse the FFT seeds.
@@ -559,6 +569,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     }
     slot.crest = [rms(0), rms(4 * N * N), rms(8 * N * N)]
     slot.modes = data
+    slot.waves = prepared?.key === key ? prepared.waves : null
     slot.probes = prepared?.key === key ? prepared.probes : null
     // Adding the yacht to an existing sea also needs wave samples for the hull.
     if (ship) slot.probes ??= quadrature(data, bandTiles(p))
@@ -626,12 +637,14 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     }
     // Waves reach no higher than this, so from further up it does not matter where they stand.
     const low = !inspect && params.height < 14
+    let under = 0
     if (low) {
       stage?.('Surface height')
-      sound()
+      under = seaUnder((primary.waves ??= strongest(primary.modes, p)), params)
+      if (params.boatEnabled && params.height < under + FAR) under += wakeLift(t)
+      else lift = null
     }
-    else under = null
-    params.clearance = Math.max(CLOSEST, params.height - (low ? under : 0))
+    params.clearance = Math.max(CLOSEST, params.height - under)
     params.skim = low ? Math.min(1, Math.max(0, (9 - params.clearance) / 4)) : 0
     params.lowest = 3 * Math.hypot(...primary.crest)
     // Never under water, nor so close that the near plane cuts into it, whatever the caller asked for.
@@ -760,7 +773,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
       pos: params.boat.map((x, i) => x + params.origin[i]),
       yacht: p.capeDory || p.motorBoat ? params.yacht : null,
       height: params.height,
-      water: low ? under : 0,
+      water: under,
       north: p.north,
       settling: skyLink.settling,
       ...(p.separateClouds && {
@@ -831,7 +844,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
   function dispose() {
     if (gpu.disposed) return
     job?.cancel()
-    if (ticket) gl.deleteSync(ticket)
+    dropTicket()
     gl.useProgram(null)
     gpu.dispose()
   }

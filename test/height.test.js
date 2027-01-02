@@ -1,0 +1,86 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createScene, sceneNames, spectrum } from 'nalu.js'
+import { strongest, seaUnder } from '../web/lib/surface.js'
+import { epochOf } from '../web/lib/spectrum.js'
+
+const at = (scene, bands, t, boat) => {
+  const { epoch, within } = epochOf(t + scene.waveEpoch), rad = Math.PI / 180
+  return seaUnder(bands, {
+    ...scene, epoch, seedTime: within, boat, swellAngle: scene.swellHeading * rad, trainAngle: scene.trainHeading * rad,
+  })
+}
+test('the height of the sea depends on time and place alone and moves without jerks', () => {
+  for (const name of sceneNames) {
+    const scene = createScene(name), bands = strongest(spectrum(scene), scene)
+    let last = at(scene, bands, 30, [3, 4]), most = 0
+    for (let i = 1; i <= 240; i++) {
+      const now = at(scene, bands, 30 + i / 60, [3, 4])
+      assert.ok(Math.abs(now - last) < 0.06, `${name} moves by ${now - last} m in a frame`)
+      most = Math.max(most, Math.abs(now))
+      last = now
+    }
+    assert.ok(most > 0.03 && most < 3, `${name} reaches ${most} m`)
+    at(scene, bands, 9e5, [-70, 20])
+    assert.equal(at(scene, bands, 34, [3, 4]), last)
+  }
+  const flat = Object.assign(createScene(), { swell: 0, waves: 0, ripples: 0, tail: 0 })
+  assert.equal(at(flat, strongest(spectrum(flat), flat), 5, [0, 0]), 0)
+})
+
+// Optional GPU check against a running demo server, as in layers.test.js.
+const url = process.env.NALU_BROWSER_URL
+test('the height worked out in the page is that of the drawn sea, right after a jump too', { skip: !url }, async () => {
+  const { chromium } = await import(process.env.PLAYWRIGHT_PATH || 'playwright')
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH,
+    args: process.env.CHROMIUM_FLAGS?.split(/\s+/),
+  })
+  try {
+    const page = await browser.newPage()
+    await page.goto(new URL('lib/nalu.js', url).href)
+    const { apart, jumps } = await page.evaluate(async () => {
+      const { createOcean, createScene, sceneNames, boatAt } = await import('./nalu.js')
+      const ocean = await createOcean(document.createElement('canvas')), { gl } = ocean
+      const width = 320, height = 180, size = { width, height }, apart = [], jumps = []
+      const grab = () => {
+        const pixels = new Uint8Array(width * height * 4)
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+        return pixels
+      }
+      for (const name of [...sceneNames, 'speedboat']) {
+        const scene = createScene(name)
+        await ocean.prepare(scene)
+        // Straight down, the distance to the water and its height add up to the height of the eye.
+        for (let i = 0; i < 12; i++) {
+          const t = 25 + 61.7 * i, down = { ...scene, followBoat: false, camera: { ...scene.camera, height: 3, pitch: -Math.PI / 2 } }
+          const [x, z, heading] = boatAt(t, scene)
+          // With a boat, over the wave at the side of its stern.
+          if (scene.capeDory || scene.motorBoat)
+            down.camera.pos = [x - 9 * Math.sin(heading) + 2.5 * Math.cos(heading), z - 9 * Math.cos(heading) - 2.5 * Math.sin(heading)]
+          const pose = ocean.render(t, down, size)
+          apart.push([name, t, pose.height - ocean.focusAt(0.5, 0.5) - pose.water])
+        }
+        // The same sea, played for a while or jumped to. The sky settles over some frames, so
+        // look down at the water, from low over it.
+        const low = { ...scene, camera: { ...scene.camera, height: 1.2, pitch: -0.5 } }
+        for (let i = 30; i > 0; i--) {
+          ocean.render(100 - i / 60, low, size)
+          if (i % 4 === 0) await new Promise((done) => setTimeout(done))
+        }
+        for (let i = 0; i < 8; i++) ocean.render(100, low, size)
+        const played = grab()
+        ocean.render(7000, low, size)
+        ocean.render(100, low, size)
+        const jumped = grab()
+        jumps.push([name, Math.sqrt(played.reduce((sum, v, i) => sum + (v - jumped[i]) ** 2, 0) / played.length)])
+      }
+      ocean.dispose()
+      return { apart, jumps }
+    })
+    for (const [name, t, gap] of apart) assert.ok(Math.abs(gap) < 0.06, `${name} at ${t} s is off by ${gap} m`)
+    for (const [name, rms] of jumps) assert.ok(rms < 0.5, `${name} differs by ${rms} levels after a jump`)
+  } finally {
+    await browser.close()
+  }
+})
