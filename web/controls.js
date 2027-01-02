@@ -10,7 +10,7 @@ const radiansPerTick = {
   rippleSpread: Math.PI / 180,
   crossing: Math.PI / 360,
 }
-const waterSections = { swellOnly: 'Swells', waves: 'Surface waves', ripples: 'Ripples' }
+const waterSections = { swellOnly: 'Swells', waves: 'Surface waves', ripples: 'Ripples', windSpeed: 'Wind' }
 const meters = (x) => +x.toFixed(2) + ' m'
 export const knots = speed => (speed * 3600 / 1852).toFixed(1) + ' kn'
 export const focalMin = 330, focalMax = 2300
@@ -58,6 +58,8 @@ const fields = [
     ['capillaryStrength', 'Capillary waves', 0, 0.09, 0.001, pctSlope],
     ['advection', 'Ripple drift', -0.5, 1, 0.01, pct],
     ['rippleStrain', 'Ripple compression', 0, 3.2, 0.01, (x) => x.toFixed(2)],
+    ['windSpeed', 'Wind speed', 0, 30, 0.1, knots],
+    ['whitecaps', 'Whitecaps', 0, 2, 0.01, pct],
   ],
   null, // Sky controls are built by sky-panel.js.
   [
@@ -150,7 +152,7 @@ export function buildOptions(container, tab, p, onChange, pickFocus, changeSpeed
     wrapper.textContent = label
     const input = document.createElement('input')
     input.id = 'opt-' + key
-    if (section === 'Surface waves' || section === 'Ripples') shortWaves.push(input)
+    if (['Surface waves', 'Ripples', 'Wind'].includes(section)) shortWaves.push(input)
     if (tab === 3 && key !== 'showBoat') hull.push(input)
     if (key === 'motorSpeed') input.title = 'On the figure eight, the boat reaches this speed at the crossing and slows through turns.'
     if (key === 'foamLifetime') input.title = 'How slowly bubbles fade after a crest passes. At zero, only fresh foam remains.'
@@ -169,6 +171,9 @@ export function buildOptions(container, tab, p, onChange, pickFocus, changeSpeed
       input.title = 'How much the swell’s horizontal motion carries the shorter waves.'
     if (key === 'trainSlope')
       input.title = 'A second wave system crossing the primary swell. Set to zero to isolate the other waves.'
+    if (key === 'windSpeed')
+      input.title = 'Breaks the crests into foam, from 7 knots up. The waves keep their own height.'
+    if (key === 'whitecaps') input.title = 'Foam on breaking crests, as a share of what ships have measured in such a wind.'
     if (key === 'crossing') input.title = 'Angle between the two groups of wind waves.'
     if (key === 'spread') input.title = 'Spread around each wind-wave direction. Shorter waves scatter more.'
     if (key === 'rippleSpread') input.title = 'Spread of the ripples around the wave direction. At 180° they travel equally in all directions.'

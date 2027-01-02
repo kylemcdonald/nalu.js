@@ -7,6 +7,7 @@ import { uploadBoat } from './boat-mesh.js'
 import { resources } from './resources.js'
 import { linkSky, underSky } from './sky-link.js'
 import { strongest, seaUnder } from './surface.js'
+import { pressing, whitecapState } from './whitecaps.js'
 import { N, bandTiles, microTile, trainTile, epochOf, randomSequence, spectrum } from './spectrum.js'
 
 const SPAN = 2 ** 20 // metres
@@ -145,7 +146,15 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
   }
   const provoking = 'LEADING ' + (leading ? 0 : 2)
   const sea = program('sea', 'sea', [provoking])
-  const water = program('water', 'light')
+  // What a scene does not use stays out of its shader, where even unused it would cost time.
+  const waters = new Map()
+  function waterFor({ capCover }) {
+    const flags = capCover > 0 ? ['WHITECAPS'] : []
+    const key = flags.join()
+    if (!waters.has(key)) waters.set(key, program('water', 'light', flags))
+    return waters.get(key)
+  }
+  waterFor({})
   const air = program('air', 'far')
   const skyLink = await linkSky(gl, gpu, cumulus)
   const range = program('range')
@@ -475,7 +484,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
   }
   function waterState(p) {
     if (p.swellOnly)
-      p = { ...p, waves: 0, ripples: 0, tail: 0, capillaryStrength: 0, drift: 0, swellDrift: 0, trainSlope: 0 }
+      p = { ...p, waves: 0, ripples: 0, tail: 0, capillaryStrength: 0, drift: 0, swellDrift: 0, trainSlope: 0, windSpeed: 0 }
     p = { ...p, ...underSky(p) }
     // Close over the water the eye makes out ripples of a few centimetres, which from further
     // away are only roughness. Simulate them, and take their share out of the roughness.
@@ -569,6 +578,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     }
     slot.crest = [rms(0), rms(4 * N * N), rms(8 * N * N)]
     slot.modes = data
+    slot.pressing = null
     slot.waves = prepared?.key === key ? prepared.waves : null
     slot.probes = prepared?.key === key ? prepared.probes : null
     // Adding the yacht to an existing sea also needs wave samples for the hull.
@@ -584,6 +594,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     const { epoch, within } = epochOf(t + params.waveEpoch)
     Object.assign(params, { seed: primary.tex, epoch, seedTime: within })
     crestScale = primary.crest
+    Object.assign(params, whitecapState(p, p.windSpeed > 0 && (primary.pressing ??= pressing(primary.modes, p))))
     Object.assign(params, skyLink.render(id, p, presets[id], t, params, scene.w, scene.h, stage))
     const surface = p.capillaryStrength ? standardFFT : shortFFT
     const transform = p.trainSlope ? (p.capillaryStrength ? swap : standardFFT) : surface
@@ -702,7 +713,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     gl.disable(gl.DEPTH_TEST)
     // Only one of these layers is used in the water shader at a time.
     // Reuse the texture unit to stay within WebGL 2's 16-sampler limit.
-    draw(water, view, {
+    draw(waterFor(params), view, {
       ...environment,
       triangles: triangles.tex, corners: corners.tex,
       waterLayer: params.transmission ?? params.simLow ?? params.simLight,
@@ -852,6 +863,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     if (gpu.disposed) throw Error('Ocean disposed')
     const sea = prepareSea(p)
     if (p.motorBoat || p.capeDory) boatResources(p.motorBoat)
+    waterFor(whitecapState(p, [1, 1]))
     await sea
   }
   return { gl, render, prepare, focusAt, dispose, ...(inspect && { readSection }), ...(geometry && { readSurface }) }

@@ -6,10 +6,45 @@ struct Froth{
 };
 const Froth clearWater=Froth(vec2(0.),0.,0.,1.);
 
-Froth aeration(vec2 pos,vec2 parcel,float footprint){
-  if(foam<=0.)return clearWater;
+#ifdef WHITECAPS
+// Crests that break in the wind. Nothing is stored: a crest that now stands some metres
+// downwind broke right here a moment ago, so its foam is found by looking that way.
+uniform float capLimit,capSpread,capLife,capRunLong;
+uniform vec2 capRun; // metres per second, in the frame of the wind waves
+float breaker(vec2 world,vec2 swellPos,float lod,Untiled cells){
+  float mip=lod-log2(tiles.x);
+  float pressed=windField(dispMap0,world,mip,cells).w+textureLod(dispLong,swellPos/tiles.z,lod-log2(tiles.z)).w;
+  // Far away a pixel averages whole waves. What counts is the share of them past the limit.
+  float gone=smoothstep(.5,5.,mip);
+  return 1./(1.+exp(1.7*(capLimit-pressed)/(capSpread*sqrt(.02+gone*gone))));
+}
+// Foam of the breaking crest, and what earlier crests left.
+vec2 whitecaps(vec2 world,vec2 swellPos,float footprint,Untiled cells){
+  float lod=log2(footprint*float(N));
+  float lip=breaker(world,swellPos,lod,cells),old=0.;
+  // Water breaks in patches, so look back from each at slightly different moments.
+  float early=.5+.5*clamp(2.2*fbm(.9*world+3.7,footprint),-1.,1.);
+  vec2 torn=vec2(fbm(.57*world+.05*clock,.57*footprint),fbm(.63*world+9.1-.04*clock,.63*footprint));
+  for(int i=0;i<4;i++){
+    float ago=capLife*(.16+.55*float(i)+.5*early);
+    float seen=breaker(world+(capRun+.5*torn)*ago,swellPos+vec2(0.,capRunLong*ago),max(lod,log2(.05+.11*ago)+8.),cells);
+    old=max(old,seen*exp(-ago/capLife));
+  }
+  return vec2(1.9*lip,1.5*old);
+}
+vec4 boatFoam(vec2 pos,float reach,float layer){
+#ifndef WATER_ENVIRONMENT
+  if(boatEnabled)return wakeField(pos,reach,layer);
+#endif
+  return vec4(0.);
+}
+#else
+#define boatFoam wakeField
+#endif
+Froth aeration(vec2 pos,vec2 parcel,float footprint,vec2 cap){
   float reach=max(footprint,.55);
-  if(wakeField(pos,reach,0.).w+wakeField(pos,reach,1.).y<.001)return clearWater;
+  float wake=foam>0.?boatFoam(pos,reach,0.).w+boatFoam(pos,reach,1.).y:0.;
+  if(wake<.001&&cap.x+cap.y<.004)return clearWater;
   // Parcel coordinates ride the orbital motion of the sea. Shear the
   // residue slowly in this frame while the white lip moves through it.
   vec2 v=turn(.76)*parcel;
@@ -18,13 +53,13 @@ Froth aeration(vec2 pos,vec2 parcel,float footprint){
   float swirl=fbm(p*1.96+vec2(.05,-.06)*clock,2.7*footprint);
   float micro=fbm(p*6.2+.075*clock+1.18*swirl,8.*footprint);
   vec2 drift=.68*eddy+.13*vec2(swirl,micro);
-  vec4 film=wakeField(parcel+drift,footprint,1.);
+  vec4 film=boatFoam(parcel+drift,footprint,1.);
   // The lip and the face move with the wave. Tie both to its crest and
   // lift old foam off the face, whichever wave or hull it came from.
   vec2 crest=pos+.16*drift;
-  float lip=foam*wakeField(crest,footprint,0.).w;
-  float face=wakeField(crest,footprint,1.).x;
-  float residue=foam*film.y*(1.-.94*face);
+  float lip=foam*boatFoam(crest,footprint,0.).w+cap.x;
+  float face=boatFoam(crest,footprint,1.).x;
+  float residue=(foam*film.y+cap.y)*(1.-.94*face);
   float depth=(lip+.58*residue)*max(.05,.86+1.56*swirl+1.08*micro);
   if(depth<.002)return clearWater;
 
@@ -55,6 +90,8 @@ Froth aeration(vec2 pos,vec2 parcel,float footprint){
   float islands=smoothstep(.19,1.23,strength+sqrt(strength)*(1.05*micro+graininess));
   float holes=smoothstep(.07,.42,seam-graininess)*(.77-.48*smoothstep(.48,2.7,strength));
   float cover=max(islands*(1.-holes),.82*strands);
+  // Of a whitecap smaller than a pixel only the share of it remains.
+  if(cap.x+cap.y>0.)cover=mix(cover,sat(.6*depth),smoothstep(.1,.5,footprint));
   float agitation=wakeTurbulence*(.28*air+.72*cover);
   vec2 slope=agitation*(.14*coarse.xy+.2*fine.xy+.24*grain.xy);
   return Froth(slope,air,cover,1.+.18*micro+.41*graininess);
@@ -62,6 +99,25 @@ Froth aeration(vec2 pos,vec2 parcel,float footprint){
 
 vec3 bubbleLight(){return simCamera(seaLight())/PI;}
 
+// The white surface rafts scatter light diffusely. Their gaps still
+// show the actual Fresnel reflection, sun glint and submerged bubbles.
+vec3 foamy(vec3 col,Froth froth,vec3 n,float sunlit,vec3 v,vec3 within){ // within: light that leaves the water under the foam
+  vec3 beam=simSun()/PI;
+  vec3 sky=max(vec3(0.),bubbleLight()-beam*max(0.,sun().y));
+  vec3 light=sky*(.8+.2*n.y)+beam*sunlit*max(0.,dot(n,sun()));
+  light=(.81*light+.65*within)*froth.light; // a third of the light below passes the foam
+  // Bubbles are small domes. Somewhere on each of them a spot mirrors the sun to the eye, and
+  // when that stands low ahead, at a grazing angle that mirrors most of it. Their rims do the
+  // same with the sky behind.
+  float ahead=dot(v,sun());
+  if(ahead>.2){
+    float F=.02+.98*pow(1.-sqrt(.5-.5*min(ahead,1.)),5.);
+    light+=.25*(2.*F/(1.+F))*beam*sunlit*smoothstep(-.12,.12,dot(n,sun()))*froth.light;
+    light+=.07*smoothstep(.2,.8,ahead)*skyLight(az(v),.03,3.);
+  }
+  return mix(col,light,.92*froth.cover);
+}
+#ifndef WATER_ENVIRONMENT
 vec3 churn(vec3 col,vec3 surfacePoint,Froth froth,vec3 n,vec3 reflected){
   vec2 pos=surfacePoint.xz;
   vec2 q=turn(-yacht.z)*(pos-yacht.xy);
@@ -87,10 +143,6 @@ vec3 churn(vec3 col,vec3 surfacePoint,Froth froth,vec3 n,vec3 reflected){
     col*=1.-.52*shadow-.28*(1.-sunlit)*smoothstep(.0,.28,sunH);
   }
   if(froth.cover==0.)return col;
-  // The white surface rafts scatter light diffusely. Their gaps still
-  // show the actual Fresnel reflection, sun glint and submerged bubbles.
-  vec3 beam=simSun()/PI;
-  vec3 sky=max(vec3(0.),bubbleLight()-beam*max(0.,sun().y));
-  vec3 light=sky*(.8+.2*n.y)+beam*sunlit*max(0.,dot(n,sun()));
-  return mix(col,.81*light*froth.light,.92*froth.cover);
+  return foamy(col,froth,n,sunlit,normalize(surfacePoint-vec3(boat.x,height,boat.y)),vec3(0.));
 }
+#endif

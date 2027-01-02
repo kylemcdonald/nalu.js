@@ -185,6 +185,14 @@ On seas it had not seen, its error was about half that of a level sea. The formu
 
 Waves gather sunlight into lines too fine for the mesh, and bubbles light up along them, so the second network was judged by averages over 64 points that expect about the same light. On unseen seas it took away 40 to 45% of the error of leaving the bubbles out in clear water, and 23 to 25% in murky water. It misses the brightest lines, so the brightest crests come out about half as bright as the traced ones.
 
+### Wind and whitecaps
+
+`windSpeed` in metres per second breaks the crests into foam, from 3.7 m/s (7 knots) up. All scenes start at 0, without whitecaps, as in the recordings they come from. The waves keep the height you gave them, so raise `waves` and `swell` as well for a rough sea. `whitecaps` scales the share of the sea that is white. At 1 it follows what [Callaghan et al. (2008)](https://doi.org/10.1029/2008GL036165) measured from ships: 1% in 11 m/s and 5% in 20 m/s.
+
+Nothing is stored from frame to frame. Crests break where wind waves and swell together press the surface most. A crest that now stands a few metres downwind broke here a moment ago, so [froth.glsl](web/lib/froth.glsl) finds the foam it left by looking that way. Any time gives the same picture however you get there. Where a wave is smaller than a pixel, the share of it past the limit counts, so the far sea turns pale instead of losing its foam. Against a low sun, foam shines because each bubble mirrors the sun at a grazing angle, and because light comes through the crest from behind.
+
+Without wind this code is not part of the shader and takes no time.
+
 ### Boats
 
 `createScene('boats')` starts with the Cape Dory and a following camera. Switch hulls by changing `capeDory` and `motorBoat`. You can also enable either boat on another sea. Water-only scenes skip the hull and wake buffers.

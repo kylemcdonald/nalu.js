@@ -523,14 +523,24 @@ void shade(){
   // Sub-grid bubbles belong to the material. Keep them out of the
   // geometric slope readback and light the wake with their own normal.
   Froth froth=clearWater;
-#ifndef WATER_ENVIRONMENT
-  if(boatEnabled){
-    froth=aeration(view.xz+boat,turn(swellAngle)*swellPos,footprint);
+  vec2 caps=vec2(0.);
+  float patchSize=footprint;
+#ifdef WHITECAPS
+  const bool foams=true;
+  // A pixel of the far sea is much longer than wide. Foam is white enough to flicker if that is missed.
+  patchSize=max(footprint,.3*leap);
+  caps=whitecaps(world,swellPos,patchSize,cells);
+#elif defined WATER_ENVIRONMENT
+  const bool foams=false;
+#else
+  bool foams=boatEnabled;
+#endif
+  if(foams){
+    froth=aeration(view.xz+boat,turn(swellAngle)*swellPos,patchSize,caps);
     slope+=froth.slope;
     n=normalize(vec3(slope.x,1.,slope.y));
     r=reflect(v,n);
   }
-#endif
   float roughAir=wakeTurbulence*(.65*froth.air+.35*froth.cover);
   // For resolved waves, integrate the local linearized normal over
   // the footprint. For smaller waves the filtered second moments retain
@@ -587,6 +597,7 @@ void shade(){
   visible*=sunAccess;
   body*=mix(.38,1.,sunAccess);
 #endif
+  vec3 within=body;
   if(froth.air>0.)body=mix(body,bubbleLight()*vec3(.063,.183,.176),froth.air);
   float mirrored;
   vec3 lit=optical(v,n,spread,body,mirrored);
@@ -599,6 +610,9 @@ void shade(){
   }
 #ifndef WATER_ENVIRONMENT
   if(boatEnabled)lit=churn(lit,view+vec3(boat.x,height,boat.y),froth,n,r);
+#endif
+#ifdef WHITECAPS
+  if(!boatEnabled&&froth.cover>0.)lit=foamy(lit,froth,n,visible,v,within);
 #endif
   if(sunNow().g>0.)sunSpot=max(0.,dot(lit,LUMA)-1.);
   float thick=1.-exp(-range*.0016*fogReach);
