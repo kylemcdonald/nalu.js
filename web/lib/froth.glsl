@@ -17,12 +17,12 @@ float swellThen(vec2 swellPos,float age,float lod){
 vec2 remains(vec2 uv,float mip,vec2 swellPos,float lod,vec2 torn,vec2 lanes,float footprint){
   vec4 map=textureLod(dispMap1,vec3(uv,1.),mip);
   float age=map.y/map.w,swell=swellThen(swellPos,age,lod),soft=.16;
-  float rest=(map.x-capLimit)/capSpread+.9*torn.y+.5*torn.x,worn=capAge*age/capSpread;
+  float rest=(map.x-capLimit)/capSpread+.9*torn.y+.5*torn.x;
   // Most of the sea has no foam.
-  if(rest+worn+swell/capSpread<-.9)return vec2(0.);
+  if(rest+swell/capSpread<-.9)return vec2(0.);
   // Foam goes sooner in some places than in others, so holes open in a patch and only ever grow.
-  // They open in lanes along the wind.
-  rest-=worn*clamp(7.*fbm(capGrain*vec2(1.9,3.2)*lanes+vec2(3.7,-8.2),3.2*capGrain*footprint)+4.*torn.x,-.2,3.5);
+  // They make ever smaller pieces of it, a little longer along the wind than across.
+  rest-=opened(age/capDecay)*capAge*capDecay/capSpread*clamp(7.*fbm(capGrain*vec2(2.4,3.3)*lanes+vec2(3.7,-8.2),3.3*capGrain*footprint)+4.*torn.x-.3,0.,3.5);
   // Between two patches the age passes through all ages between theirs, and so through swells
   // that neither broke on. Blend the swells of both instead.
   if(capSwell>0.&&rest+swell/capSpread>-.3){
@@ -95,7 +95,7 @@ Froth aeration(vec2 pos,vec2 parcel,float footprint,vec3 cap,vec2 mean){
   // Parcel coordinates ride the orbital motion of the sea. Shear the
   // residue slowly in this frame while the white lip moves through it.
 #ifdef WHITECAPS
-  parcel-=min(1.,8.*(cap.x+cap.y))*(turn(-.274)*(.25*capShift));
+  parcel-=min(1.,8.*(cap.x+cap.y))*(turn(-.274)*(.1*capShift));
 #endif
   vec2 v=turn(.76)*parcel;
   vec2 eddy=vec2(fbm(.83*v+.061*clock,.83*footprint),fbm(turn(-1.31)*v*1.08-.054*clock,1.08*footprint));

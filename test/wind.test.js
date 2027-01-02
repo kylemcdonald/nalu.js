@@ -220,3 +220,78 @@ test('foam comes fast and goes slowly where a crest has broken', { skip: !url },
     await browser.close()
   }
 })
+
+test('a crest that turns white leaves foam, and one that does not leaves old foam alone', { skip: !url }, async () => {
+  const { chromium } = await import(process.env.PLAYWRIGHT_PATH || 'playwright')
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH,
+    args: process.env.CHROMIUM_FLAGS?.split(/\s+/),
+  })
+  try {
+    const page = await browser.newPage()
+    await page.goto(new URL('lib/nalu.js', url).href)
+    const seas = await page.evaluate(async () => {
+      const { createOcean, createScene } = await import('./nalu.js')
+      const ocean = await createOcean(document.createElement('canvas')), { gl } = ocean, width = 320, height = 200
+      const pixels = new Uint8Array(width * height * 4)
+      const shoot = (scene, t, whitecaps) => {
+        ocean.render(t, { ...scene, whitecaps }, { width, height })
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+        return pixels.slice()
+      }
+      const seas = []
+      const swell = { swell: 0.03, wavelength: 170, swellWidth: 0.2, swellSharp: 0.5 }
+      for (const [peak, windSpeed, most, more] of [[60, 16, 0.005, { swell: 0 }], [40, 14, 0.008, swell]]) {
+        const scene = Object.assign(createScene('boats'), {
+          capeDory: false, followBoat: false, windSpeed, focal: 805, waves: 0.111, peak, waveWidth: 0.78, direction: -58,
+          tiles: [14.4 * peak, 6.5, 16.7 * peak], drift: 0, spray: 0, glint: 0, ...more,
+          camera: { pos: [0, 0], yaw: 0, pitch: -Math.PI / 2, height: 5 * peak },
+        })
+        Object.assign(scene.sim, { low: false, sunElevation: 60 })
+        // How white each square of the picture is, ten times a second for 26 s.
+        const cell = 8, across = width / cell, count = 260
+        const foam = Array.from({ length: (across * height) / cell }, () => new Float32Array(count))
+        for (let k = 0; k < count; k++) {
+          const white = shoot(scene, 40 + k / 10, 1), bare = shoot(scene, 40 + k / 10, 0)
+          for (let y = 0; y < height; y++)
+            for (let x = 0; x < width; x++) {
+              const i = 4 * (y * width + x), at = Math.floor(y / cell) * across + Math.floor(x / cell)
+              foam[at][k] += Math.max(0, Math.min(1, (white[i] - bare[i]) / (215 - bare[i]))) / cell ** 2
+            }
+        }
+        // Foam is old where nothing has broken for two seconds and it has only faded since, slowly
+        // of late. How often is more than half of it gone within the next 0.4 s?
+        let old = 0, gone = 0
+        for (const f of foam)
+          for (let k = 20; k < count - 4; k++) {
+            if (f[k] < 0.06 || f[k - 20] < f[k] || f[k - 10] < f[k] || f[k - 10] > 1.6 * f[k] || f[k - 3] > 1.2 * f[k]) continue
+            if (f.subarray(k - 20, k + 5).some((v) => v > 0.3)) continue
+            old++
+            if (f[k + 4] < 0.5 * f[k]) gone++
+          }
+        // And how often is next to nothing left 0.6 s after a crest has been white?
+        let crests = 0, empty = 0
+        for (const f of foam)
+          for (let k = 10; k < count - 30; k++) {
+            if (f[k] < 0.5 || f[k - 1] >= 0.5 || f.subarray(k - 8, k - 5).some((v) => v > 0.06)) continue
+            let end = k
+            while (end < count - 11 && f[end + 1] >= 0.5) end++
+            if (end >= count - 11) continue
+            crests++
+            if (f[end + 6] < 0.06) empty++
+          }
+        seas.push({ peak, old, most, gone: gone / old, crests, empty: empty / crests })
+      }
+      ocean.dispose()
+      return seas
+    })
+    for (const { peak, old, most, gone, crests, empty } of seas) {
+      assert.ok(old > 1000, `${peak} m waves: ${old} cases`)
+      assert.ok(gone < most, `${peak} m waves: old foam goes at once in ${(100 * gone).toFixed(1)} % of ${old} cases`)
+      assert.ok(crests > 100, `${peak} m waves: ${crests} white crests`)
+      assert.ok(empty < 0.04, `${peak} m waves: ${(100 * empty).toFixed(1)} % of ${crests} white crests leave nothing`)
+    }
+  } finally {
+    await browser.close()
+  }
+})

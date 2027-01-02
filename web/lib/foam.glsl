@@ -41,6 +41,16 @@ float spilling(int i,float since,float own,vec2 at){
   }
   return min(most,own+max(0.,capLimit-capLip));
 }
+// Dense foam goes within about a second, thin foam lasts longer. So every crest that turns white
+// leaves some foam, a weak one a little and a strong one more.
+float fresh(float age){return (capLimit-capLip)*exp(-age/(.25*capDecay));}
+// What the holes of froth.glsl take from a patch of this age, on about half of its water.
+float torn(float age){return 1.3*opened(age/capDecay)*capAge*capDecay;}
+float share(float over,float soft){return 1.-exp(-1.5*soft*log(1.+exp(min(over/soft,40.))));}
+float shown(float left,float holes,float soft){
+  float over=(left-capLimit)/capSpread;
+  return .5*(share(over,soft)+share(over-holes/capSpread,soft));
+}
 // Strength that is left, its age times a weight, for the far sea the share of white water, and the
 // weight. Where foam lies next to clear water the age of the foam counts, or old foam gets a fresh rim.
 out vec4 frag;
@@ -48,23 +58,26 @@ void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
   vec2 here=gl_FragCoord.xy/float(N),drift=wander(here,capRun,capGrain)/tiles.x;
   // What came after the newest moment is read from the waves of now.
-  vec2 most=vec2(spilling(0,sinceNewest,swept(sinceNewest),here),0.);
+  vec2 most=vec2(spilling(0,sinceNewest,swept(sinceNewest),here)+fresh(0.),0.);
+  // Water that breaks again is fresh, though more may be left of harder breaking before. A crest
+  // that passes without breaking leaves older foam alone. So it counts how white each of them is.
+  float swells=sq(capSwell/capSpread),soft=sqrt(.03+.3*swells),sure=most.x,best=shown(most.x,0.,soft);
   float life=capStep*float(moments-1);
   for(int i=0;i<moments;i++){
     float age=sinceNewest+capStep*float(i);
     // The last moments go out gently.
     vec2 from=here-age*drift;
-    float own=textureLod(past,vec3(from,(newest-i+moments)%moments),0.).r,lost=capAge*age+2.*capSpread*sq(max(0.,age/life-.75)*4.);
-    if(own+capLimit-capLip-lost<=most.x)continue;
+    float own=textureLod(past,vec3(from,(newest-i+moments)%moments),0.).r,lost=capAge*age-fresh(age)+2.*capSpread*sq(max(0.,age/life-.75)*4.),holes=torn(age);
+    if(own+capLimit-capLip-lost<=sure)continue;
     float left=spilling(i+1,capStep,own,from)-lost;
-    if(left>most.x)most=vec2(left,age);
+    float seen=shown(left,holes,soft)*thinned(age/capDecay);
+    if(seen>best)best=seen,sure=max(sure,left-holes),most=vec2(left,age);
   }
-  float swells=sq(capSwell/capSpread),over=(most.x-capLimit)/capSpread,soft=sqrt(.03+.3*swells),aged=most.y/capDecay;
-  float left=1.-exp(-1.5*soft*log(1.+exp(min(over/soft,40.))));
+  float over=(most.x-capLimit)/capSpread,aged=most.y/capDecay,left=shown(most.x,torn(most.y),soft);
   float lip=1./(1.+exp(1.7*(capLip-pressed(p))/(capSpread*sqrt(.02+swells))));
   vec2 rest=drained(left,aged);
-  // The holes that froth.glsl tears into a patch take the rest.
+  // What froth.glsl tears out of a patch takes the rest.
   float weight=exp2(clamp(5.*over,-9.,9.));
-  frag=vec4(most.x,most.y*weight,.6*whitened(2.1*lip+rest.x,rest.y,aged),weight);
+  frag=vec4(most.x,most.y*weight,.66*whitened(2.1*lip+rest.x,rest.y,aged),weight);
 }
 #endif

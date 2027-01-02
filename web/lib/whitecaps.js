@@ -46,7 +46,7 @@ export function whitecapState(p, pressed) {
   if (!(cover > 0)) return calm
   // The share of the water on which a crest breaks hard enough at any one time to leave foam,
   // fitted to how white the sea then is from above, for waves of 1 to 100 m.
-  const rare = rarity(0.075 * pressed.length ** 0.25 * cover)
+  const rare = rarity(0.045 * pressed.length ** 0.25 * cover)
   const spread = Math.hypot(pressedBy(pressed.wind, p.crestFocus ?? 0, p.chop ?? 0, rare), pressedBy(pressed.swell, p.swellSharp ?? 0, 1, rare))
   if (!(spread > 0.01)) return calm
   const speed = (length) => Math.sqrt((9.81 * length) / (2 * Math.PI))
@@ -54,21 +54,22 @@ export function whitecapState(p, pressed) {
   const heading = (p.direction * Math.PI) / 180 + 0.274, run = 0.8 * speed(pressed.length)
   // Once a crest has passed, its foam shrinks to a third in about 4 s (Monahan et al. 1982;
   // Randolph et al. 2017), in 1.4 to 4.8 s from sea to sea (Callaghan et al. 2012), and that of
-  // larger breakers lasts longer. Here it takes 1.5 s for waves of 5 m, 2.6 s for 18 m, 3.1 s for 60 m.
-  const period = pressed.length / speed(pressed.length), decay = Math.min(4.8, 1.8 + period)
-  // Moments have to lie close enough that a crest only runs on from one to the next.
-  const life = 3 * decay, step = Math.max(period / 9, life / (MOMENTS - 1)), moments = Math.min(MOMENTS, 1 + Math.ceil(life / step))
+  // larger breakers lasts longer. Here it takes 1.4 s for waves of 5 m, 2.1 s for 18 m, 3.1 s for 60 m.
+  const period = pressed.length / speed(pressed.length), decay = Math.min(6, 3.1 + period)
+  // Moments have to lie close enough that a crest only runs on from one to the next. Short waves
+  // rise and sink again so soon that their foam is followed for less long instead.
+  const life = 2.4 * decay, step = Math.max(period / 9, Math.min(period / 8, life / (MOMENTS - 1))), moments = Math.min(MOMENTS, 1 + Math.ceil(life / step))
   return {
     capCover: cover,
     capLimit: spread * rare,
-    // A crest turns white a little before it breaks hard enough to leave foam.
+    // A crest turns white a little before it breaks hard enough to leave lasting foam.
     capLip: spread * (rare - 0.35),
     capSpread: spread,
     capSwell: pressed.swell,
     // Crests break the less often the harder, e times for each `spread / rare` more. With a steady
-    // loss of strength the area of the foam thus falls by the same share every second. Part of
+    // loss of strength the area of the foam thus falls by the same share every second. Most of
     // the loss is left to the holes and the draining in froth.glsl.
-    capAge: spread / (2.3 * rare * decay),
+    capAge: spread / (6 * rare * decay),
     capDecay: decay,
     capStep: step,
     moments,
