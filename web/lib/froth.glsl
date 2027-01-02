@@ -103,8 +103,9 @@ Froth aeration(vec2 pos,vec2 parcel,float footprint,vec2 cap){
   float islands=smoothstep(.19,1.23,strength+sqrt(strength)*(1.05*micro+graininess));
   float holes=smoothstep(.07,.42,seam-graininess)*(.77-.48*smoothstep(.48,2.7,strength));
   float cover=max(islands*(1.-holes),.82*strands);
-  // Of a whitecap smaller than a pixel only the share of it remains.
-  if(cap.x+cap.y>0.)cover=mix(cover,sat(.6*depth),smoothstep(.1,.5,footprint));
+  // Of a whitecap smaller than a pixel only the share of it remains, as large as that of the
+  // foam drawn close by.
+  if(cap.x+cap.y>0.)cover=mix(cover,sat(.35*depth),smoothstep(.1,.5,footprint));
   float agitation=wakeTurbulence*(.28*air+.72*cover);
   vec2 slope=agitation*(.14*coarse.xy+.2*fine.xy+.24*grain.xy);
   return Froth(slope,air,cover,1.+.18*micro+.41*graininess);

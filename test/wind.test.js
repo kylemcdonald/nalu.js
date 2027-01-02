@@ -80,7 +80,7 @@ test('more wind makes more foam, the same after a jump in time, and with the hos
     await browser.close()
   }
 })
-test('each whitecap leaves one trail that fades, and as much foam as is measured at sea', { skip: !url }, async () => {
+test('each whitecap leaves one short trail that fades, and as much foam as is measured at sea', { skip: !url }, async () => {
   const { chromium } = await import(process.env.PLAYWRIGHT_PATH || 'playwright')
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH,
@@ -99,11 +99,19 @@ test('each whitecap leaves one trail that fades, and as much foam as is measured
         return pixels
       }
       const found = []
+      // Long waves that carry many short ones, over a swell. It is the short ones that break.
+      const mixed = {
+        waves: 0.05, waveWidth: 0.5, spread: 0.46, crestFocus: 0.7, chop: 1.15, tail: 0.05, tailTilt: 0.28, tailCut: 0.15,
+        swell: 0.02, wavelength: 170, swellWidth: 0.2, swellSharp: 0.5,
+      }
       // Length of the waves, wind, and the height of an eye that looks straight down.
-      for (const [peak, windSpeed, height] of [[5, 9, 300], [5, 14, 1000], [18, 11, 150], [18, 11, 620], [60, 16, 620], [60, 16, 2000], [100, 25, 4000]]) {
+      for (const [peak, windSpeed, height, more] of [
+        [5, 9, 300], [5, 14, 1000], [18, 11, 150], [18, 11, 620], [60, 16, 620], [60, 16, 2000], [100, 25, 4000],
+        [36, 8, 500, { ...mixed, tiles: [290, 22, 4000] }], [88, 13, 1200, { ...mixed, tiles: [400, 28, 4000] }],
+      ]) {
         const scene = Object.assign(createScene('boats'), {
           capeDory: false, followBoat: false, windSpeed, focal: 805, waves: 0.111, peak, waveWidth: 0.78, direction: -58,
-          tiles: [14.4 * peak, 6.5, 16.7 * peak], swell: 0, camera: { pos: [0, 0], yaw: 0, pitch: -Math.PI / 2, height },
+          tiles: [14.4 * peak, 6.5, 16.7 * peak], swell: 0, ...more, camera: { pos: [0, 0], yaw: 0, pitch: -Math.PI / 2, height },
         })
         Object.assign(scene.sim, { low: false, sunElevation: 72 })
         const along = [-Math.sin(58 * Math.PI / 180), Math.cos(58 * Math.PI / 180)], alike = new Float64Array(60)
@@ -121,21 +129,23 @@ test('each whitecap leaves one trail that fades, and as much foam as is measured
           }
         }
         // It may only fall with the distance. Within a wave's length no other crest is near.
-        const wave = Math.min(59, Math.round(0.9 * peak / (height / 805 * 540 / size)))
+        const pixel = height / 805 * 540 / size, wave = Math.min(59, Math.round(0.9 * peak / pixel))
         let least = 1, repeats = 0
         for (let d = 1; d <= wave; d++) {
           least = Math.min(least, alike[d] / alike[0])
           repeats = Math.max(repeats, alike[d] / alike[0] - least)
         }
-        found.push({ peak, windSpeed, height, cover, repeats })
+        const end = alike.findIndex((a) => a < 0.2 * alike[0])
+        found.push({ peak, windSpeed, height, cover, repeats, trail: (end < 0 ? 60 : end) * pixel / peak })
       }
       ocean.dispose()
       return found
     })
-    for (const { peak, windSpeed, height, cover, repeats } of found) {
+    for (const { peak, windSpeed, height, cover, repeats, trail } of found) {
       const sea = `${peak} m waves in ${windSpeed} m/s from ${height} m`, share = cover / whitecapCover(windSpeed)
       assert.ok(repeats < 0.04, `${sea}: foam repeats along the wind (${repeats})`)
-      assert.ok(share > 0.3 && share < 3, `${sea}: ${share} times the foam measured at sea`)
+      assert.ok(trail < 0.6, `${sea}: trails ${trail} waves long`)
+      assert.ok(share > 0.4 && share < 3, `${sea}: ${share} times the foam measured at sea`)
     }
   } finally {
     await browser.close()

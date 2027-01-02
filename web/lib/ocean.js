@@ -910,7 +910,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     if (gpu.disposed) throw Error('Ocean disposed')
     const sea = prepareSea(p)
     if (p.motorBoat || p.capeDory) boatResources(p.motorBoat)
-    waterFor({ ...whitecapState(p, [1, 1]), rain: p.rain })
+    waterFor({ ...whitecapState(p, { wind: 1, swell: 1, length: 1 }), rain: p.rain })
     if (p.rain > 0) fallingDrops()
     if (sprayState(p, 0, [0, 0], 0, 1)) blownSpray()
     if (p.rain > 0 || p.lightning > 0) skyLink.prepareStorm()
