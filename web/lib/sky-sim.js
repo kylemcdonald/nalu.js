@@ -350,9 +350,11 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
 
   // --- parameters to uniforms ---
   const UNIT = [1, 0, 0, 0, 1, 0, 0, 0, 1]
-  let boost = 1
+  let boost = 1 // of the sky last drawn
   const turnTo = (x, z, deg) => [x * Math.sin(deg * rad), z * Math.cos(deg * rad)]
   function uniforms(p, t, camera) {
+    // The scale goes with the sun of this sky. Another one may have been drawn last.
+    const boost = boostAt(p.sunElevation)
     const e = p.sunElevation * rad,
       a = p.sunAzimuth * rad
     const haze = LAMBDA.map((l) => (p.haze * (l / 0.55) ** -p.hazeColour) / p.hazeHeight)
@@ -745,7 +747,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     }
     draw('ambient', [aside.ambient], { ...u, albedo: 1 })
     const v = read(aside.ambient),
-      light = (i) => (0.2126 * v[i] + 0.7152 * v[i + 1] + 0.0722 * v[i + 2]) / boost + NIGHT
+      light = (i) => (0.2126 * v[i] + 0.7152 * v[i + 1] + 0.0722 * v[i + 2]) / u.boost + NIGHT
     gaugeKey = key
     return (gauged = { sky: light(0), all: light(4) })
   }
