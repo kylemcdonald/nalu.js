@@ -28,22 +28,36 @@ function rarity(share) {
   const q = Math.sqrt(-2 * Math.log(Math.min(0.4, share)))
   return q - (2.515517 + 0.802853 * q + 0.010328 * q * q) / (1 + 1.432788 * q + 0.189269 * q * q + 0.001308 * q ** 3)
 }
-const calm = { capCover: 0, capLimit: 1, capSpread: 1, capLife: 1, capRun: [0, 0], capRunLong: 0, capStreak: 0 }
+// crest.glsl draws the water together at the crests, up to the point where it would fold. That
+// is where waves break, so it counts for how hard `z` standard deviations press.
+function sharpened(rms, focus, z) {
+  const x = Math.min(1, Math.max(0, (0.75 * z * rms - 0.18) / 0.2))
+  return rms * (1 + 0.5 * focus * (1 - x * x * (3 - 2 * x)))
+}
+const calm = { capCover: 0, capLimit: 1, capSpread: 1, capSpan: 0, capAge: 0, capGrain: 1, capRun: [0, 0], capRunLong: 0, capStreak: 0 }
 // What the shaders need to know. `pressed` is the result of pressing() for this sea.
 export function whitecapState(p, pressed) {
   const cover = Math.min(0.5, (p.whitecaps ?? 1) * whitecapCover(p.windSpeed ?? 0))
   if (!(cover > 0)) return calm
-  const spread = Math.hypot((p.chop ?? 0) * pressed[0], pressed[1])
+  // The share of crests that break now. Their trails add to it, the more of them the more. This
+  // is fitted to how white the sea then is from above, for waves of 4 to 100 m.
+  const rare = rarity(0.32 * cover ** 0.65)
+  const spread = Math.hypot((p.chop ?? 0) * sharpened(pressed[0], p.crestFocus ?? 0, rare), sharpened(pressed[1], p.swellSharp ?? 0, rare))
   if (!(spread > 0.01)) return calm
   // Breaking crests run a little slower than the dominant waves (Gemmrich et al. 2008).
   const speed = (length) => 0.8 * Math.sqrt((9.81 * length) / (2 * Math.PI))
   const heading = (p.direction * Math.PI) / 180 + 0.274, run = speed(p.peak)
+  // A look that took in a whole wave would always find a crest. Foam of larger breakers lasts longer.
+  const span = (0.4 * p.peak) / run
   return {
     capCover: cover,
-    capLimit: spread * rarity(0.55 * cover),
+    capLimit: spread * rare,
     capSpread: spread,
-    // Foam lasts longer on larger breakers.
-    capLife: 1.6 + 0.5 * speed(Math.max(p.peak, pressed[1] > 0.4 * spread ? p.wavelength : 0)),
+    // One look back along the trail, how much harder a crest had to break for each second since,
+    // and how finely the trail is torn.
+    capSpan: span,
+    capAge: (0.3 * spread) / span,
+    capGrain: Math.min(0.6, 1 / (0.14 * p.peak)),
     capRun: [run * Math.sin(heading), run * Math.cos(heading)],
     capRunLong: speed(p.wavelength),
     capStreak: Math.min(1, Math.max(0, (p.windSpeed - 13) / 12)) * Math.min(1, p.whitecaps ?? 1),

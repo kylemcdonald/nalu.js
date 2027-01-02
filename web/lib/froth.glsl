@@ -8,21 +8,33 @@ const Froth clearWater=Froth(vec2(0.),0.,0.,1.);
 
 #ifdef WHITECAPS
 // Nothing is stored: a crest that now stands some metres downwind broke right here a moment
-// ago, so its foam is found by looking that way.
-uniform float capLife,capRunLong,capStreak;
+// ago, so its foam is found by looking that way. Each look takes in a whole stretch of the way
+// (normal.glsl), and what broke harder stays white for longer.
+uniform float capSpan,capAge,capRunLong,capStreak,capGrain;
 uniform vec2 capRun; // metres per second, in the frame of the wind waves
+float trailing(vec2 world,vec2 swellPos,float lod,vec2 torn,Untiled cells){
+  float mip=lod-log2(tiles.x),middle=textureLod(dispMap1,vec2(.5),8.).w,most=-1e3;
+  vec2 own=world/tiles.x,copies[3];
+  if(cells.near<1.)for(int i=0;i<3;i++)copies[i]=copyAt(cells,i,world,tiles.x)/tiles.x;
+  for(int i=0;i<4;i++){
+    float ago=capSpan*float(i);
+    vec2 back=capRun*ago/tiles.x;
+    float pressed=middle;
+    if(cells.near>0.)pressed+=cells.near*(textureLod(dispMap1,own+back,mip).w-middle);
+    if(cells.near<1.)for(int k=0;k<3;k++)pressed+=cells.weight[k]*(textureLod(dispMap1,copies[k]+back,mip).w-middle);
+    float between=ago+capSpan*(.5+.8*torn.x);
+    pressed+=textureLod(dispLong,(swellPos+vec2(0.,capRunLong*between))/tiles.z,lod-log2(tiles.z)).w;
+    most=max(most,pressed-capAge*ago);
+  }
+  float gone=smoothstep(.5,5.,mip),soft=.16+.4*gone,over=(most-capLimit)/capSpread+.9*torn.y+.5*torn.x;
+  return 1.-exp(-1.5*soft*log(1.+exp(min(over/soft,40.))));
+}
 // Foam of the breaking crest, and what earlier crests left.
 vec2 whitecaps(vec2 world,vec2 swellPos,float footprint,Untiled cells){
   float lod=log2(footprint*float(N));
-  float lip=breaker(world,swellPos,lod,cells),old=0.;
-  // Water breaks in patches, so look back from each at slightly different moments.
-  float early=.5+.5*clamp(2.2*fbm(.9*world+3.7,footprint),-1.,1.);
-  vec2 torn=vec2(fbm(.57*world+.05*clock,.57*footprint),fbm(.63*world+9.1-.04*clock,.63*footprint));
-  for(int i=0;i<4;i++){
-    float ago=capLife*(.16+.55*float(i)+.5*early);
-    float seen=breaker(world+(capRun+.5*torn)*ago,swellPos+vec2(0.,capRunLong*ago),max(lod,log2(.05+.11*ago)+8.),cells);
-    old=max(old,seen*exp(-ago/capLife));
-  }
+  // Large breakers leave large patches, torn on every scale below their own.
+  vec2 torn=vec2(fbm(capGrain*world+.05*clock,capGrain*footprint),fbm(1.1*capGrain*world+9.1-.04*clock,1.1*capGrain*footprint));
+  float lip=breaker(world,swellPos,lod,cells),old=trailing(world+.6*torn/capGrain,swellPos,lod,torn,cells);
   // A gale draws the foam out into long streaks along the wind.
   if(capStreak>0.){
     vec2 along=normalize(capRun),q=vec2(dot(world,along),dot(world,vec2(-along.y,along.x)));
