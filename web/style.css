@@ -428,16 +428,18 @@ option {
   background: none;
   color: #d8e2e7;
 }
+@media (max-width: 760px) {
+  .switch {
+    left: 0;
+    transform: none;
+  }
+}
 @media (max-width: 680px) {
   .switch button {
     padding: 0 12px;
     font-size: 13px;
     gap: 6px;
     height: 33px;
-  }
-  .switch {
-    left: 0;
-    transform: none;
   }
   .tools {
     gap: 7px;

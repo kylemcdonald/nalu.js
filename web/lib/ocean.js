@@ -8,6 +8,7 @@ import { resources } from './resources.js'
 import { linkSky, underSky } from './sky-link.js'
 import { strongest, seaUnder } from './surface.js'
 import { pressing, whitecapState } from './whitecaps.js'
+import { rainState, RAIN_BOXES, RAIN_AGAIN } from './storm.js'
 import { N, bandTiles, microTile, trainTile, epochOf, randomSequence, spectrum } from './spectrum.js'
 
 const SPAN = 2 ** 20 // metres
@@ -62,6 +63,7 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     'emission',
     'spray',
     'drops',
+    'rain',
     'packets',
     'rollers',
     'crossing',
@@ -148,13 +150,15 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
   const sea = program('sea', 'sea', [provoking])
   // What a scene does not use stays out of its shader, where even unused it would cost time.
   const waters = new Map()
-  function waterFor({ capCover }) {
-    const flags = capCover > 0 ? ['WHITECAPS'] : []
+  function waterFor({ capCover, rain }) {
+    const flags = [...(capCover > 0 ? ['WHITECAPS'] : []), ...(rain > 0 ? ['RAIN'] : [])]
     const key = flags.join()
     if (!waters.has(key)) waters.set(key, program('water', 'light', flags))
     return waters.get(key)
   }
   waterFor({})
+  let falling // the program for the drops, built when the first rain falls
+  const fallingDrops = () => falling ??= program('drops', 'rain')
   const air = program('air', 'far')
   const skyLink = await linkSky(gl, gpu, cumulus)
   const range = program('range')
@@ -595,6 +599,9 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     Object.assign(params, { seed: primary.tex, epoch, seedTime: within })
     crestScale = primary.crest
     Object.assign(params, whitecapState(p, p.windSpeed > 0 && (primary.pressing ??= pressing(primary.modes, p))))
+    Object.assign(params, rainState(p, params.height, params.boat))
+    params.rainTime = ((t % RAIN_AGAIN) + RAIN_AGAIN) % RAIN_AGAIN
+    if (params.rain) params.fogReach += params.rainFog / 1.6 // fogReach counts in units of 1.6 per km
     Object.assign(params, skyLink.render(id, p, presets[id], t, params, scene.w, scene.h, stage))
     const surface = p.capillaryStrength ? standardFFT : shortFFT
     const transform = p.trainSlope ? (p.capillaryStrength ? swap : standardFFT) : surface
@@ -744,6 +751,19 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
       }
       gl.disable(gl.DEPTH_TEST)
     }
+    if (params.rain && !debug && !inspect) {
+      stage?.('Rain')
+      gl.enable(gl.DEPTH_TEST)
+      gl.depthMask(false)
+      gl.enable(gl.BLEND)
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
+      RAIN_BOXES.forEach((rainBox, i) => draw(fallingDrops(), scene, {
+        rainBox, rainLeast: params.rainSmallest[i],
+      }, { strips: params.rainDrops, count: 4 }))
+      gl.disable(gl.BLEND)
+      gl.depthMask(true)
+      gl.disable(gl.DEPTH_TEST)
+    }
     // Glints and the sun itself, spread through the lens.
     params.bloom = 0
     params.bloomMap = noiseMap
@@ -864,7 +884,9 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     if (gpu.disposed) throw Error('Ocean disposed')
     const sea = prepareSea(p)
     if (p.motorBoat || p.capeDory) boatResources(p.motorBoat)
-    waterFor(whitecapState(p, [1, 1]))
+    waterFor({ ...whitecapState(p, [1, 1]), rain: p.rain })
+    if (p.rain > 0) fallingDrops()
+    if (p.rain > 0 || p.lightning > 0) skyLink.prepareStorm()
     await sea
   }
   return { gl, render, prepare, focusAt, dispose, ...(inspect && { readSection }), ...(geometry && { readSurface }) }

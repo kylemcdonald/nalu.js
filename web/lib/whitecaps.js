@@ -28,7 +28,7 @@ function rarity(share) {
   const q = Math.sqrt(-2 * Math.log(Math.min(0.4, share)))
   return q - (2.515517 + 0.802853 * q + 0.010328 * q * q) / (1 + 1.432788 * q + 0.189269 * q * q + 0.001308 * q ** 3)
 }
-const calm = { capCover: 0, capLimit: 1, capSpread: 1, capLife: 1, capRun: [0, 0], capRunLong: 0 }
+const calm = { capCover: 0, capLimit: 1, capSpread: 1, capLife: 1, capRun: [0, 0], capRunLong: 0, capStreak: 0 }
 // What the shaders need to know. `pressed` is the result of pressing() for this sea.
 export function whitecapState(p, pressed) {
   const cover = Math.min(0.5, (p.whitecaps ?? 1) * whitecapCover(p.windSpeed ?? 0))
@@ -46,5 +46,6 @@ export function whitecapState(p, pressed) {
     capLife: 1.6 + 0.5 * speed(Math.max(p.peak, pressed[1] > 0.4 * spread ? p.wavelength : 0)),
     capRun: [run * Math.sin(heading), run * Math.cos(heading)],
     capRunLong: speed(p.wavelength),
+    capStreak: Math.min(1, Math.max(0, (p.windSpeed - 13) / 12)) * Math.min(1, p.whitecaps ?? 1),
   }
 }

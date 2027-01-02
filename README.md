@@ -6,7 +6,7 @@ Nalu means wave or surf in Hawaiian. This library renders an open ocean and its 
 
 Run `npm start` with Node.js 22 or later. Open port 8791 in a browser with hardware acceleration and floating-point WebGL render targets. Set `PORT` to change the port. The server listens on all interfaces. No build or dependency install is required. You can also serve `web/` as a static site.
 
-The demo opens on **Boats**, with the speedboat running a figure eight at 25 knots. Choose **Daytime**, **Sunset**, **Cloudy**, **Boats** or **Low sun** with the scene buttons or keys 1–5. Each preset keeps its own settings until you reset it or reload the page. **Controls → Camera → Simulation speed** adjusts the clock for that scene.
+The demo opens on **Boats**, with the speedboat running a figure eight at 25 knots. Choose **Daytime**, **Sunset**, **Cloudy**, **Boats**, **Low sun** or **Storm** with the scene buttons or keys 1–6. Each preset keeps its own settings until you reset it or reload the page. **Controls → Camera → Simulation speed** adjusts the clock for that scene.
 
 In **Boats**, drag to orbit the boat. Use the two icons in **Controls → Boats** to switch between the Cape Dory 27 and Yamaha 23 on the same sea. The sailboat holds a straight course at 8 knots. The speedboat reaches 25 knots at the crossing of its figure eight and slows through the turns. The camera and wake settings stay in place. The speed readout beside the compass shows the actual speed.
 
@@ -58,7 +58,7 @@ Copy [web/lib](web/lib) into your static assets as a directory. Keep the shaders
 
 ### Scene state
 
-- `createScene(name)` returns an independent, mutable scene. `sceneNames` lists the five keys. The default is `daytime`.
+- `createScene(name)` returns an independent, mutable scene. `sceneNames` lists the six keys. The default is `daytime`.
 - `scene.camera.pos` is [x, z] in metres. With `scene.followBoat` enabled, it is an offset from the boat along the world axes. At zero yaw the eye looks along +z, with +x to the right. Height is in metres above mean sea level. Yaw and pitch are radians. A negative pitch looks down.
 - `scene.focal` is a focal length in pixels on a 960 × 540 reference sensor. The horizontal field of view at 16∶9 is `2 * Math.atan(480 / scene.focal)` radians.
 - `setWeather(scene, key)` loads a sky from `skyNames`. `setSky(scene.sim, key, value)` links `place`, `day` (1-based day of this year), `hour` (decimal local hours), `sunElevation` and `sunAzimuth` (degrees). Find place keys in `places`.
@@ -192,6 +192,14 @@ Waves gather sunlight into lines too fine for the mesh, and bubbles light up alo
 Nothing is stored from frame to frame. Crests break where wind waves and swell together press the surface most. A crest that now stands a few metres downwind broke here a moment ago, so [froth.glsl](web/lib/froth.glsl) finds the foam it left by looking that way. Any time gives the same picture however you get there. Where a wave is smaller than a pixel, the share of it past the limit counts, so the far sea turns pale instead of losing its foam. Against a low sun, foam shines because each bubble mirrors the sun at a grazing angle, and because light comes through the crest from behind.
 
 Without wind this code is not part of the shader and takes no time.
+
+### Rain and lightning
+
+`createScene('storm')` is a gale of 41 knots with high seas, rain and lightning. Its two parts work in any scene. Both start at 0 in the others, and cost nothing there.
+
+`scene.rain` is how many millimetres fall in an hour: 1 for drizzle, 10 for heavy rain, 50 for a downpour. Single drops fall before the eye, slanted by `windSpeed` along `direction`. Further out the rain only hides what lies behind it, as strongly as measured (Carbonneau and Wisely 1998), and hangs in shafts under the clouds. On the water each drop sends out a ring. From further away the rings show as a duller surface. [storm.js](web/lib/storm.js) has the formulas. No rain falls on an eye above the clouds. It does not dim the sun or the sky as the clouds of a real shower would, so pick a sky to match, such as `setWeather(scene, 'storm')`. With `separateClouds` rain hides the clear sky but not the clouds, which the page draws.
+
+`scene.lightning` is the number of flashes per minute, up to 12. They light distant clouds from within, and the sea mirrors them. They are soft, take about half a second and never come more than twice in any second. Nobody sees them who has asked their system for reduced motion. `flashesAllowed()` tells whether that is so, and `lightningAt(seconds, scene.lightning)` when and where it flashes, for thunder for example.
 
 ### Cloud shadows
 

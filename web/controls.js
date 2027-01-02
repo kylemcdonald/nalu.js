@@ -1,4 +1,5 @@
 import { icon } from './icons.js'
+import { flashesAllowed } from './lib/nalu.js'
 
 const pct = (x) => Math.round(x * 100) + '%'
 const deg = (x) => +x.toFixed(1) + '°'
@@ -10,7 +11,7 @@ const radiansPerTick = {
   rippleSpread: Math.PI / 180,
   crossing: Math.PI / 360,
 }
-const waterSections = { swellOnly: 'Swells', waves: 'Surface waves', ripples: 'Ripples', windSpeed: 'Wind' }
+const waterSections = { swellOnly: 'Swells', waves: 'Surface waves', ripples: 'Ripples', windSpeed: 'Wind', rain: 'Rain' }
 const meters = (x) => +x.toFixed(2) + ' m'
 export const knots = speed => (speed * 3600 / 1852).toFixed(1) + ' kn'
 export const focalMin = 330, focalMax = 2300
@@ -60,6 +61,8 @@ const fields = [
     ['rippleStrain', 'Ripple compression', 0, 3.2, 0.01, (x) => x.toFixed(2)],
     ['windSpeed', 'Wind speed', 0, 30, 0.1, knots],
     ['whitecaps', 'Whitecaps', 0, 2, 0.01, pct],
+    ['rain', 'Rain', 0, 60, 0.5, (x) => x.toFixed(x < 10 ? 1 : 0) + ' mm/h'],
+    ['lightning', 'Lightning', 0, 12, 0.5, (x) => x.toFixed(1) + ' /min'],
   ],
   null, // Sky controls are built by sky-panel.js.
   [
@@ -174,6 +177,11 @@ export function buildOptions(container, tab, p, onChange, pickFocus, changeSpeed
     if (key === 'windSpeed')
       input.title = 'Breaks the crests into foam, from 7 knots up. The waves keep their own height.'
     if (key === 'whitecaps') input.title = 'Foam on breaking crests, as a share of what ships have measured in such a wind.'
+    if (key === 'rain') input.title = 'Drizzle is below 2 mm an hour, heavy rain above 8 and a downpour above 30.'
+    if (key === 'lightning') {
+      input.title = flashesAllowed() ? 'Soft flashes inside distant clouds.' : 'Off, because your system asks for reduced motion.'
+      input.disabled = !flashesAllowed()
+    }
     if (key === 'crossing') input.title = 'Angle between the two groups of wind waves.'
     if (key === 'spread') input.title = 'Spread around each wind-wave direction. Shorter waves scatter more.'
     if (key === 'rippleSpread') input.title = 'Spread of the ripples around the wave direction. At 180° they travel equally in all directions.'

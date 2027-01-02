@@ -9,7 +9,7 @@ const Froth clearWater=Froth(vec2(0.),0.,0.,1.);
 #ifdef WHITECAPS
 // Crests that break in the wind. Nothing is stored: a crest that now stands some metres
 // downwind broke right here a moment ago, so its foam is found by looking that way.
-uniform float capLimit,capSpread,capLife,capRunLong;
+uniform float capLimit,capSpread,capLife,capRunLong,capStreak;
 uniform vec2 capRun; // metres per second, in the frame of the wind waves
 float breaker(vec2 world,vec2 swellPos,float lod,Untiled cells){
   float mip=lod-log2(tiles.x);
@@ -30,7 +30,15 @@ vec2 whitecaps(vec2 world,vec2 swellPos,float footprint,Untiled cells){
     float seen=breaker(world+(capRun+.5*torn)*ago,swellPos+vec2(0.,capRunLong*ago),max(lod,log2(.05+.11*ago)+8.),cells);
     old=max(old,seen*exp(-ago/capLife));
   }
-  return vec2(1.9*lip,1.5*old);
+  // A gale draws the foam out into long streaks along the wind.
+  if(capStreak>0.){
+    vec2 along=normalize(capRun),q=vec2(dot(world,along),dot(world,vec2(-along.y,along.x)));
+    q.y+=1.1*sin(.11*q.x+.6*sin(.043*q.y))+2.2*torn.x+1.1*torn.y;
+    float line=fbm(vec2(.11*q.x-.03*clock,.74*q.y+11.),.74*footprint),thread=fbm(vec2(.62*q.x+5.,2.7*q.y),2.7*footprint);
+    old=max(old,.95*capStreak*smoothstep(.1,.42,line+.75*thread+.25*torn.y)*smoothstep(-.12,.2,thread+.5*torn.y));
+  }
+  // The largest breakers are torn too.
+  return vec2(1.9*lip*clamp(.8+1.5*torn.y+.8*torn.x,.25,1.25),1.5*old);
 }
 vec4 boatFoam(vec2 pos,float reach,float layer){
 #ifndef WATER_ENVIRONMENT

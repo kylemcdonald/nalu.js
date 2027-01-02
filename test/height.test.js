@@ -16,11 +16,11 @@ test('the height of the sea depends on time and place alone and moves without je
     let last = at(scene, bands, 30, [3, 4]), most = 0
     for (let i = 1; i <= 240; i++) {
       const now = at(scene, bands, 30 + i / 60, [3, 4])
-      assert.ok(Math.abs(now - last) < 0.06, `${name} moves by ${now - last} m in a frame`)
+      assert.ok(Math.abs(now - last) < (name === 'storm' ? 0.12 : 0.06), `${name} moves by ${now - last} m in a frame`)
       most = Math.max(most, Math.abs(now))
       last = now
     }
-    assert.ok(most > 0.03 && most < 3, `${name} reaches ${most} m`)
+    assert.ok(most > 0.03 && most < 8, `${name} reaches ${most} m`)
     at(scene, bands, 9e5, [-70, 20])
     assert.equal(at(scene, bands, 34, [3, 4]), last)
   }
@@ -78,7 +78,8 @@ test('the height worked out in the page is that of the drawn sea, right after a 
       ocean.dispose()
       return { apart, jumps }
     })
-    for (const [name, t, gap] of apart) assert.ok(Math.abs(gap) < 0.06, `${name} at ${t} s is off by ${gap} m`)
+    // Where a high sea folds over, one place has several heights. The eye keeps 30 cm from all of them.
+    for (const [name, t, gap] of apart) assert.ok(Math.abs(gap) < (name === 'storm' ? 0.2 : 0.06), `${name} at ${t} s is off by ${gap} m`)
     for (const [name, rms] of jumps) assert.ok(rms < 0.5, `${name} differs by ${rms} levels after a jump`)
   } finally {
     await browser.close()

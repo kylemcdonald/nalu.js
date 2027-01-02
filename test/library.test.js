@@ -14,7 +14,7 @@ import { chapters } from '../web/guide-text.js'
 import { EPOCH, TURN, epochOf, turnPerEpoch } from '../web/lib/spectrum.js'
 
 test('all scenes have independent state and the same editable fields', () => {
-  assert.deepEqual(sceneNames, ['daytime', 'sunset', 'cloudy', 'boats', 'backlit'])
+  assert.deepEqual(sceneNames, ['daytime', 'sunset', 'cloudy', 'boats', 'backlit', 'storm'])
   const base = createScene()
   for (const name of sceneNames) {
     const a = createScene(name), b = createScene(name)

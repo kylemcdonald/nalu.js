@@ -92,6 +92,9 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     resolve: ['RESOLVE', common + cloud + view + src.march],
     scene: ['SCENE', common + shade + view + src.scene],
     light: ['LIGHT', common + shade + view + src.scene],
+    // The same with rain and lightning, built when a scene first has them.
+    stormScene: ['SCENE\n#define STORM', common + shade + view + src.scene],
+    stormLight: ['LIGHT\n#define STORM', common + shade + view + src.scene],
     stars: ['STARS', common + src.stars],
   }
   if (cumulus) for (const name of ['volume', 'model', 'occupied', 'spread', 'glow']) delete code[name]
@@ -106,7 +109,8 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
   const vertex = compile(gl.VERTEX_SHADER, head + FULL)
   const starVertex = compile(gl.VERTEX_SHADER, head + '#define STARS_VERTEX\n' + common + cloud + view + src.stars)
   const passes = {}
-  for (const [name, [flag, text]] of Object.entries(code)) {
+  function build(name) {
+    const [flag, text] = code[name]
     const p = gpu.create('Program'),
       f = compile(gl.FRAGMENT_SHADER, head + `#define ${flag}\n` + text)
     gl.attachShader(p, name === 'stars' ? starVertex : vertex)
@@ -114,10 +118,10 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     gl.linkProgram(p)
     passes[name] = { p, f }
   }
+  for (const name in code) if (!name.startsWith('storm')) build(name)
   const parallel = gl.getExtension('KHR_parallel_shader_compile')
-  for (const [name, s] of Object.entries(passes)) {
-    while (parallel && !gl.getProgramParameter(s.p, parallel.COMPLETION_STATUS_KHR))
-      await new Promise((r) => setTimeout(r, 8))
+  function finish(name) {
+    const s = passes[name]
     if (!gl.getProgramParameter(s.p, gl.LINK_STATUS))
       throw Error(`sky ${name}: ${gl.getShaderInfoLog(s.f) || gl.getProgramInfoLog(s.p)}`)
     s.uniforms = []
@@ -125,6 +129,14 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
       const { type, name: n } = gl.getActiveUniform(s.p, i)
       s.uniforms.push([type, n.replace('[0]', ''), gl.getUniformLocation(s.p, n)])
     }
+  }
+  for (const [name, s] of Object.entries(passes)) {
+    while (parallel && !gl.getProgramParameter(s.p, parallel.COMPLETION_STATUS_KHR))
+      await new Promise((r) => setTimeout(r, 8))
+    finish(name)
+  }
+  function prepareStorm() {
+    for (const name of ['stormScene', 'stormLight']) if (!passes[name]) build(name), finish(name)
   }
 
   function texture(w, h, { depth = 0, format = gl.RGBA16F, mip = false, wrap = gl.CLAMP_TO_EDGE, wrapT = wrap, wrapR = wrap } = {}) {
@@ -557,6 +569,11 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     if (boost > 1 && p.night && !nightAsked) prepareNight()
     const u = uniforms(p, t, { aspect: w / h, pitch: 0, roll: 0, spin: 0, level: 270, ...camera })
     u.separate = +!!options.separate
+    // Rain hides what lies behind it, and lightning lights the clouds.
+    const { rainAir = [0, 0], flash = [0, 1, 0, 0] } = options.storm ?? {}, storm = rainAir[0] > 0 || flash[3] > 0
+    if (storm) prepareStorm()
+    Object.assign(u, { rainAir, flash })
+    const scenePass = storm ? 'stormScene' : 'scene', lightPass = storm ? 'stormLight' : 'light'
     const { texture: moisture, span = 0, revision = 0 } = options.moisture ?? {}
     const mapTime = p.cloudEpoch ?? t
     u.moistureMap = moisture ? { t: moisture } : dryMap
@@ -565,7 +582,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     shared = { ...base, ...u, ...built }
     const stage = options.stage
     prepare(p, u, stage)
-    const key = JSON.stringify([p, u.separate, span, revision]),
+    const key = JSON.stringify([p, u.separate, span, revision, ...(rainAir[0] > 0 ? rainAir : [])]),
       changed = key !== sceneKey || moisture !== lastMoisture,
       jump = Math.abs(t - pastTime) > 120 || t < pastTime - 0.5,
       fresh = changed || jump
@@ -642,13 +659,17 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     const whole = fresh || renewed || settle > 1 || (u.separate && away > .15),
       parts = whole ? [0] : [turnOf++ % 16],
       split = whole ? 1 : 16
+    const lit = flash[3] > 0 || wasLit
     const atSea = level === below ? { eye: SEA, ...seenFrom(below) } : {}
     const domeSet = { ...atSea, dome: 1, pixel: Math.PI / 512, aspect: [1, 1], pose: [0, 0, 0, 0] }
     for (const k of parts) {
       const cut = (x) => [(k * x.w) / split, 0, x.w / split, x.h]
       draw('march', domeLow, { ...domeSet, jitter: 0.5, steps: 56, frameSize: [512, 128], pixel: (2 * Math.PI) / 512 }, { scissor: cut(domeLow[0]) })
-      draw('scene', [dome], { ...domeSet, lowMapped: domeLow[0], pixel: (2 * Math.PI) / 1024, disc: 0 }, { scissor: cut(dome) })
+      if (!lit) draw(scenePass, [dome], { ...domeSet, lowMapped: domeLow[0], pixel: (2 * Math.PI) / 1024, disc: 0 }, { scissor: cut(dome) })
     }
+    // The sea has to show a flash at once, and lose it again.
+    if (lit) draw(scenePass, [dome], { ...domeSet, lowMapped: domeLow[0], pixel: (2 * Math.PI) / 1024, disc: 0 })
+    wasLit = flash[3] > 0
     mipmap(dome)
     const layered = cloudy || u.sheetDepth > 0
     moving = layered && !u.separate
@@ -693,9 +714,9 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     pastSpot = spot
     pastView = [...u.pose, ...u.aspect, 0, 0]
     stage?.('Sky and stars')
-    draw('light', [light], atSea, { scissor: [0, 0, 3, 1] })
-    draw('light', [light], {}, { scissor: [3, 0, 9, 1] })
-    draw('scene', [frames.scene], { lowMapped: frames.low[0], pixel })
+    draw(lightPass, [light], atSea, { scissor: [0, 0, 3, 1] })
+    draw(lightPass, [light], {}, { scissor: [3, 0, 9, 1] })
+    draw(scenePass, [frames.scene], { lowMapped: frames.low[0], pixel })
     if (starCount && u.dark && p.stars > 0)
       draw('stars', [frames.scene], { clock: t % 1024, lowMapped: frames.low[0], pixel, lines: h, clouded: layered ? 1 : 0, nowView: [...u.pose, ...u.aspect, 0, 0] }, { points: starCount })
     shared = base
@@ -704,7 +725,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
   // The light of the clear sky as p describes it, seen from the sea: the mean of the sky, and all
   // that falls on level ground, the sun's too, as an even sky that gives as much. The exposure
   // follows it. If the sky holds other air than p, its tables are worked out aside.
-  let gaugeKey, gauged, aside
+  let gaugeKey, gauged, aside, wasLit = false
   function gauge(p) {
     const key = AIR.map((k) => p[k]).join()
     if (key === gaugeKey) return gauged
@@ -736,7 +757,7 @@ export async function createSky(gl, gpu, { volume = 128, cumulus } = {}) {
     return out
   }
   return {
-    gl, render, read, gauge, prepareNight, dome, billows, get modelMap() { return built.modelMap }, get glowMap() { return built.glowMap }, get sdfMap() { return built.sdfMap }, get boost() { return boost }, tables, iceMap, shadowMap, weather, dryMap, texture, free, uniforms, light,
+    gl, render, read, gauge, prepareNight, prepareStorm, dome, billows, get modelMap() { return built.modelMap }, get glowMap() { return built.glowMap }, get sdfMap() { return built.sdfMap }, get boost() { return boost }, tables, iceMap, shadowMap, weather, dryMap, texture, free, uniforms, light,
     get low() { return frames?.low[0] },
     get deck() { return deckKey && deck },
     get deckTime() { return deckKey && deckTime },

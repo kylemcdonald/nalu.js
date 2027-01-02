@@ -117,9 +117,10 @@ export function seaUnder(bands, params) {
   const [X, Z] = params.boat
   let x = X, z = Z, height = 0
   // Waves also move sideways, so look for the point of the sea that has been carried here.
-  const ROUNDS = 5
+  // In a high sea every wave counts for that too: it is steep enough to magnify what is missed.
+  const ROUNDS = 5, exact = bands.reduce((sum, b) => sum + b.scale ** 2, 0) > 0.25 ? 3 : 1
   for (let i = 1; i <= ROUNDS; i++) {
-    const part = (band) => (i < ROUNDS ? band.few : band.count)
+    const part = (band) => (i <= ROUNDS - exact ? band.few : band.count)
     let sx = 0, sz = 0, px = x, pz = z
     height = 0
     if (swell) {

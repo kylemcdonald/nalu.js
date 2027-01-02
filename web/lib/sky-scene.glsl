@@ -8,6 +8,10 @@ uniform vec4 show; // 1 to include: clear sky and air, ice, sheet, low clouds
 const float DISC=6.79e-5; // solid angle of the sun, sr
 // How the beam from the sun fares on its way to the eye, through the low clouds and through
 // those above them.
+#ifdef STORM
+uniform vec2 rainAir; // what rain takes from light per km, and how high it starts to fall, km
+uniform vec4 flash;   // toward the lightning, and how bright
+#endif
 float lowBeam(float width){
   return show.w>0.&&lowCover>0.?shadowAt(sun.xz/max(sun.y,.03)*max(0.,lowBase-eye),.1+width).y:1.;
 }
@@ -15,6 +19,9 @@ float highBeam(float width){
   float mu=max(sun.y,.03),v=1.;
   if(show.y>0.&&eye<iceHeight){vec2 q=sun.xz/mu*(iceHeight-eye);v*=exp(-iceAmount(q,.15+width)/max(sun.y,.12));}
   if(show.z>0.&&sheetDepth>0.)v*=exp(-sheetAmount(sun.xz/mu*sheetHeight,.1+width)/mu);
+#ifdef STORM
+  v*=exp(-rainAir.x*max(0.,rainAir.y-eye)/mu);
+#endif
   return v;
 }
 float beam(float width){return highBeam(width)*lowBeam(width);}
@@ -31,6 +38,42 @@ vec3 nightSky(vec3 d){
   // The air also scatters some of it back in, which keeps the horizon from going black.
   return vec3(.93,1.,1.1)*boost*(air*(milky*s*s*8e-7+glow)+(2.25e-7+.8e-7*milky)*(1.-air));
 }
+#ifdef STORM
+// Rain falls in shafts under the heaviest clouds. It scatters the light that comes down through
+// them, so it hides what lies behind it and is itself a little darker than the clouds.
+vec3 stormy(vec3 L,vec3 d){
+  float high=max(0.,rainAir.y-eye),deep=sheetDepth+sat(lowCover)*lowDense*lowThick*.45;
+  vec3 from=(sunlight(rainAir.y,sun.y)*max(sun.y,.02)/PI+skyMean())*.86;
+  if(flash.w>0.){
+    // Lightning inside a cloud: what reaches the eye has been scattered so often that only a soft
+    // glow is left, brighter where the cloud is thinner.
+    vec2 at=d.xz/max(d.y,.06)*(rainAir.y+.3);
+    float lod=log2(max(1.,.02*length(at)*1024./9.));
+    float cloud=.6*textureLod(weather,(at-lowDrift)/9.,lod).r+.4*textureLod(weather,(at-lowDrift)/2.7+.3,lod+1.7).a;
+    float turned=acos(clamp(dot(d,flash.xyz),-1.,1.));
+    L+=vec3(.82,.9,1.12)*flash.w*boost*(.1+.55*exp(-sq(turned/.5))+.45*exp(-sq(turned/.2)))*(.55+.7*smoothstep(.3,.8,cloud));
+  }
+  if(rainAir.x<=0.||high<=0.)return L;
+  float far=min(high/max(d.y,.004),60.),all=0.,dark=0.;
+  vec2 ahead=normalize(d.xz+1e-5);
+  for(int i=0;i<8;i++){
+    // Always the same distances, so that each shaft stands upright from the sea to its cloud.
+    float start=.55*(exp2(.72*float(i))-1.),next=.55*(exp2(.72*float(i+1))-1.),mid=.5*(start+next);
+    float ds=(i==7?far:min(next,far))-start;
+    if(ds<=0.)break;
+    vec2 at=ahead*mid-lowDrift;
+    float lod=log2(max(1.,.25*(next-start)*1024./26.));
+    float shaft=textureLod(weather,at/26.,lod).r*.65+textureLod(weather,at/7.3+.2,lod+1.8).a*.35;
+    shaft=mix(1.,.15+2.1*smoothstep(.4,.68,shaft),smoothstep(.8,5.,mid));
+    float tau=rainAir.x*shaft*ds;
+    dark+=exp(-all)*(1.-exp(-tau))*shaft;
+    all+=tau;
+  }
+  float thick=1.-exp(-all);
+  vec3 veil=from*diffused(deep)*mix(1.12,.58,sat(.5*dark/max(thick,.01)));
+  return L*(1.-thick)+veil*thick;
+}
+#endif
 float raised=0.; // pixels
 vec3 skyAt(vec3 d){
   float r=R0+max(eye,.0002),c=dot(d,sun);
@@ -68,6 +111,9 @@ vec3 skyAt(vec3 d){
     vec4 low=textureLod(lowMapped,uv+vec2(0.,raised*pixel/(2.*aspect.y)),0.);
     L=max(L*low.a+low.rgb,vec3(0.));
   }
+#ifdef STORM
+  L=stormy(L,d);
+#endif
   return L;
 }
 #ifdef LIGHT
@@ -112,6 +158,9 @@ void main(){
     // The flight composites both cloud layers across the entire view once,
     // after drawing land. Return clear air even for pixels on the limb.
     L=clearSky(airRay(d));
+#ifdef STORM
+    L=stormy(L,d);
+#endif
     L+=disc*E/DISC*(1.-smoothstep(.00465-pixel,.00465+pixel,away));
     open=1.;
   }else if(dome>.5||line>-.5){
@@ -124,6 +173,9 @@ void main(){
     }
     L=skyAt(normalize(up));
     // The sun itself. The dome leaves it out: a mirror of the sky adds the sun on its own.
+#ifdef STORM
+    open*=1.-smoothstep(0.,.7,rainAir.x); // rain spreads the disc of the sun until none is left
+#endif
     if(dome<.5)L+=disc*E*open/DISC*smoothstep(.00465+pixel,.00465-pixel,away);
   }
   // Light the lens spreads from the sun over the whole picture.

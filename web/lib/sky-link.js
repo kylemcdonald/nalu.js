@@ -4,8 +4,10 @@ import { createSky } from './sky-sim.js'
 import { adapt } from './sky-night.js'
 import { northOf } from './sky-place.js'
 import { plainSky } from './scenes.js'
+import { lightningAt, flashesAllowed } from './storm.js'
 
 const rad = Math.PI / 180
+const FLASH = 0.7 // the brightest spot of the clouds in the strongest flash, as light in the picture
 
 export async function linkSky(gl, gpu, cumulus) {
   const sky = await createSky(gl, gpu, { cumulus })
@@ -59,8 +61,14 @@ export async function linkSky(gl, gpu, cumulus) {
     }
     // Start the sky over after some weeks, before its drift grows too coarse for the shaders.
     const now = p.separateClouds ? p.simStart + t : (p.simStart + t) % 2 ** 22
-    const draw = (params, settle, time = now, eye = camera) =>
+    const { strength, bearing, rise } = flashesAllowed() ? lightningAt(t, p.lightning) : { strength: 0 }
+    const weather = (view.rain > 0 || strength > 0) && {
+      rainAir: [view.rain > 0 ? view.rainFog : 0, s.low ? s.lowBase : s.sheet ? s.sheetHeight : 2],
+      flash: strength > 0 ? [Math.sin(bearing) * Math.sqrt(1 - rise * rise), rise, Math.cos(bearing) * Math.sqrt(1 - rise * rise), strength * FLASH / 2 ** base.sim.exposure] : undefined,
+    }
+    const draw = (params, settle, time = now, eye = camera, storm = weather) =>
       sky.render(params, time, eye, {
+        storm,
         separate: !!p.separateClouds, moisture: p.cloudMoisture, width, height: lines,
         // Through a long lens, draw distant clouds larger and with more steps,
         // or the thin band flickers as the camera turns. A small window needs every line.
@@ -92,16 +100,13 @@ export async function linkSky(gl, gpu, cumulus) {
       const key = id + sky
       if (!first.has(key)) {
         const plain = plainSky(base, sky)
-        draw(plain, 2, base.simStart, { ...camera, height: 4, x: 0, z: 0 })
+        draw(plain, 2, base.simStart, { ...camera, height: 4, x: 0, z: 0 }, false)
         first.set(key, meter(plain))
       }
       return first.get(key)
     }
     const own = usually(base.sim.sky),
       start = usually(s.sky)
-    const scene = draw(s, jumped ? 6 : 1)
-    last = id + s.sky
-    lastTime = t
     // Another scene's sky is first exposed to be as bright as this scene's own.
     const borrowed = start === own ? 1 : own.sky / Math.max(start.sky, 1e-9)
     // After that the lens opens as the sun sinks, as far as `follow` lets it. It follows the sun
@@ -112,6 +117,11 @@ export async function linkSky(gl, gpu, cumulus) {
       const air = sky.gauge({ ...start.params, sunElevation })
       eye = adapt(start.air.sky, (start.air.sky * seen(air, s)) / seen(start.air, s), s, borrowed)
     }
+    // A flash is as bright in the picture by night as by day, however far the lens has opened.
+    if (weather?.flash) weather.flash[3] /= borrowed * eye.gain
+    const scene = draw(s, jumped ? 6 : 1)
+    last = id + s.sky
+    lastTime = t
     const usualFor = (source, sample) => response(source.sim, 1)
       .map((row) => row.reduce((sum, v, c) => sum + v * sample.sea[c], 0))
     const usual = usualFor(base, own)
@@ -137,7 +147,7 @@ export async function linkSky(gl, gpu, cumulus) {
       seaOnly: Math.min(1, Math.max(0, (camera.height - 250) / 250)),
     }
   }
-  return { render, get settling() { return sky.settling } }
+  return { render, prepareStorm: sky.prepareStorm, get settling() { return sky.settling } }
 }
 // What the rest of the ocean takes from a scene's simulated sky.
 export const underSky = (p) => ({

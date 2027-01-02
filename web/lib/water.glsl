@@ -62,6 +62,35 @@ layout(location=0) out vec4 frag;
 // Height above the mean sea, slope in world axes, and how much of the pixel is water.
 layout(location=1) out vec4 relief;
 #endif
+#ifdef RAIN
+// Each drop that lands throws up a speck of white and sends out a ring. Two grids of places take
+// turns, every place with its own beat and a new spot each time.
+uniform float rain,rainRough,rainTime;
+uniform vec2 rainEye;
+vec3 landed(vec2 at,float cells,int grid,float pixel){ // slope, and how white
+  vec2 g=at*cells,base=floor(g);
+  vec3 sum=vec3(0.);
+  float often=sat(rain*(grid==0?.05:.035));
+  for(int i=0;i<4;i++){
+    vec2 cell=base+vec2(i&1,i>>1);
+    uvec2 c=uvec2(ivec2(cell)&ivec2(255));
+    vec4 own=vec4(texelFetch(noiseMap,ivec2(c),0).r,texelFetch(noiseMap,ivec2(c.yx)^ivec2(91,37),0).r,texelFetch(noiseMap,ivec2(c)^ivec2(173,58),0).r,0.);
+    float beat=(floor(4096.*(1.5+1.1*own.x))/4096.)*rainTime+own.y+.37*own.z,n=floor(beat),age=beat-n;
+    uint m=(c.x*1664525u+c.y*22695477u+uint(int(n))*2654435769u)^(uint(grid)*0x9e37u);
+    m=(m^(m>>15u))*2246822519u;m^=m>>13u;
+    vec3 now=vec3(m&1023u,(m>>10u)&1023u,(m>>20u)&1023u)/1023.;
+    if(now.z>often)continue;
+    vec2 off=g-cell-.48*(now.xy-.5);
+    float far=length(off),front=.06+.6*age,x=(far-front)/.11;
+    // A small packet of waves, highest in front.
+    float wave=sin(5.2*x)*exp(-x*x)+.45*sin(5.2*x+7.)*exp(-sq(x+1.25));
+    float fade=smoothstep(.72,.5,far)*sq(1.-age)*smoothstep(0.,.05,age);
+    sum.xy+=off/max(far,.03)*wave*fade;
+    sum.z+=smoothstep(.085,.03,far)*smoothstep(.14,.02,age)*step(.5,own.w+fract(7.*now.x));
+  }
+  return sum*vec3(vec2(.34*smoothstep(.16,.04,pixel*cells)),smoothstep(.5,.12,pixel*cells));
+}
+#endif
 uniform vec3 simBody; // the water body was measured under this much light
 uniform vec3 lowTint;
 uniform sampler2D waterLayer;
@@ -558,6 +587,20 @@ void shade(){
     n=normalize(vec3(slope.x,1.,slope.y));
     r=reflect(v,n);
   }
+#ifdef RAIN
+  // Near the eye single rings show, farther out only how they roughen the water.
+  vec3 drops=vec3(0.);
+  float pixelAt=max(scale,.5*span);
+  if(pixelAt<.07){
+    vec2 at=turn(swellAngle)*swellPos-boat+rainEye;
+    // Both grids fit a whole number of times into the 48 m after which rainEye starts over.
+    drops=landed(at,16./3.,0,pixelAt)+landed(at+.37,32./3.,1,pixelAt);
+    slope+=drops.xy;
+    n=normalize(vec3(slope.x,1.,slope.y));
+    r=reflect(v,n);
+  }
+  float speckled=sat(.5*drops.z+.0011*rain*smoothstep(.02,.09,pixelAt));
+#endif
   float roughAir=wakeTurbulence*(.65*froth.air+.35*froth.cover);
   // For resolved waves, integrate the local linearized normal over
   // the footprint. For smaller waves the filtered second moments retain
@@ -602,6 +645,11 @@ void shade(){
   vec2 spread=vec2(dot(moment,sight*sight),dot(moment,sight.yx*sight.yx))+.5*baseRoughness2;
   // Unresolved bubbles broaden the sky reflection and extinguish the
   // narrow water glint under a whitecap before the lens spreads it.
+#ifdef RAIN
+  float unresolved=rainRough*smoothstep(.006,.035,pixelAt);
+  spread+=.5*unresolved;
+  variance+=.5*unresolved;
+#endif
   spread+=.011*roughAir;
   variance+=.011*roughAir;
   // Backscatter from entrained air passes through the same refracting
@@ -637,6 +685,9 @@ void shade(){
 #endif
 #ifdef WHITECAPS
   if(!boatEnabled&&froth.cover>0.)lit=foamy(lit,froth,n,visible,v,within);
+#endif
+#ifdef RAIN
+  lit=mix(lit,.75*bubbleLight(),speckled*(1.-.8*froth.cover));
 #endif
   if(sunNow().g>0.)sunSpot=max(0.,dot(lit,LUMA)-1.);
   float thick=1.-exp(-range*.0016*fogReach);

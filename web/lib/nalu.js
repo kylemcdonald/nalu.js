@@ -5,4 +5,5 @@ export {
   boatAt as speedboatAt, setBoatSpeed as setMotorSpeed,
 } from './scenes.js'
 export { places, setSky, hourOf, northOf, sunAt, starFrame, compass, clockOf, dateOf } from './sky-place.js'
+export { lightningAt, flashesAllowed } from './storm.js'
 export { spectrum, bandTiles, angularFrequency, N, microTile, trainTile } from './spectrum.js'
