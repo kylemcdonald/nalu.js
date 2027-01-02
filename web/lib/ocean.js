@@ -6,7 +6,7 @@ import { capeDory } from './dory.js'
 import { uploadBoat } from './boat-mesh.js'
 import { resources } from './resources.js'
 import { linkSky, underSky } from './sky-link.js'
-import { strongest, seaUnder, rideOver, TALLEST } from './surface.js'
+import { strongest, seaUnder, rideOver, TALLEST, HIGH } from './surface.js'
 import { pressing, whitecapState } from './whitecaps.js'
 import { rainState, sprayState, RAIN_BOXES, RAIN_AGAIN, SPRAY_WIDE } from './storm.js'
 import { N, bandTiles, microTile, trainTile, epochOf, randomSequence, spectrum } from './spectrum.js'
@@ -658,7 +658,8 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
       Object.assign(params, waves(params.wakeGrid, params.fineGrid))
     }
     // Waves reach no higher than this, so from further up it does not matter where they stand.
-    const low = !inspect && params.height < Math.max(14, TALLEST * Math.hypot(...primary.crest))
+    const rms = Math.hypot(...primary.crest), high = TALLEST * rms
+    const low = !inspect && params.height < Math.max(14, high)
     let under = 0
     if (low) {
       stage?.('Surface height')
@@ -669,7 +670,9 @@ async function initialize(canvas, gl, gpu, inspect, geometry, cumulus, waterEnvi
     }
     params.clearance = Math.max(CLOSEST, params.height - under)
     params.skim = low ? Math.min(1, Math.max(0, (9 - params.clearance) / 4)) : 0
-    params.lowest = 3 * Math.hypot(...primary.crest)
+    // The waves of a high sea stand all around an eye far over the water, too.
+    if (low && rms > HIGH) params.skim = Math.max(params.skim, Math.min(1, (high - params.height) / 4))
+    params.lowest = 3 * rms
     // Never under water, nor so close that the near plane cuts into it, whatever the caller asked for.
     if (low) params.height = Math.max(params.height, under + CLOSEST)
     if (hull) {

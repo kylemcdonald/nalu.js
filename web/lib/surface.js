@@ -10,7 +10,7 @@ const SLIGHT = 0.004, MOST = 1536, FEW = 384
 const TURN = 8192, QUARTER = TURN / 4, STEP = TURN / (2 * Math.PI)
 const wave = Float32Array.from({ length: TURN + QUARTER }, (_, i) => Math.cos(i / STEP))
 const WIDTH = 10 // numbers to a wave
-const HIGH = 0.5 // metres; the standard deviation of a high sea
+export const HIGH = 0.5 // metres; the standard deviation of a high sea
 
 // The strongest waves of each band: [kx, kz, height, frequency, turns per epoch, phase], the
 // heading (x, z), and the slopes that the maps, with their finite grid, make of them.

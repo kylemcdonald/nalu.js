@@ -72,10 +72,10 @@ function storm() {
   return Object.assign(scene, {
     name: 'storm', capeDory: false, followBoat: false,
     camera: { pos: [0, 0], yaw: 0.2, pitch: pitch.storm, height: 8 }, focal: 620, stop: 1,
-    swell: 0.14, wavelength: 95, swellWidth: 0.34, swellHeading: -58, swellSpread: 0.3, swellSharp: 0.95, swellDrift: 0.8,
-    waves: 0.14, peak: 11, waveWidth: 0.9, direction: -95, spread: 0.5, crossing: 0.35, crestFocus: 0.9, chop: 1.3,
+    swell: 0.1, wavelength: 130, swellWidth: 0.34, swellHeading: -58, swellSpread: 0.3, swellSharp: 0.5, swellDrift: 0.8,
+    waves: 0.14, peak: 11, waveWidth: 0.9, direction: -95, spread: 0.5, crossing: 0.35, crestFocus: 0.7, chop: 1,
     ripples: 0.06, rippleLength: 0.25, tail: 0.06, tailTilt: 0.1, tailCut: 0.06, capillaryStrength: 0.04,
-    tiles: [97, 4.8, 287], waveEpoch: 50, bodyColor: [0.0016, 0.011, 0.0125], baseRoughness2: 0.012, glint: 0.3,
+    tiles: [97, 4.8, 401], waveEpoch: 50, bodyColor: [0.0016, 0.011, 0.0125], baseRoughness2: 0.012, glint: 0.3,
     windSpeed: 21, rain: 6, lightning: 3, lightReach: 110, fogReach: 0.03,
     sim: {
       ...skyDefaults, ...weather.storm, sky: 'storm', response: 4,
