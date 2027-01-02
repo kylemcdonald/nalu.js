@@ -62,11 +62,11 @@ export async function linkSky(gl, gpu, cumulus) {
     const draw = (params, settle, time = now, eye = camera) =>
       sky.render(params, time, eye, {
         separate: !!p.separateClouds, moisture: p.cloudMoisture, width, height: lines,
-        // Through a long lens, draw distant clouds at full size with more
-        // steps, or the thin band flickers as the camera turns.
+        // Through a long lens, draw distant clouds larger and with more steps,
+        // or the thin band flickers as the camera turns. A small window needs every line.
         ...(p.separateClouds
           ? { scale: p.cloudScale ?? .65, steps: p.cloudSteps ?? 108 }
-          : view.focal > 1100 ? { scale: 1, steps: 150 } : { scale: 0.5, steps: lines > 900 ? 90 : lines > 640 ? 76 : 62 }), settle, stage,
+          : view.focal > 1100 ? (lines > 500 ? { scale: 0.7, steps: 130 } : { scale: 1, steps: 150 }) : { scale: 0.5, steps: lines > 900 ? 90 : lines > 640 ? 76 : 62 }), settle, stage,
       })
     // The aerial composite applies the volume after the terrain. A fixed
     // camera response also avoids metering a different sky at each altitude.
